@@ -1,0 +1,72 @@
+name: VodBox
+options:
+  bundleIdPrefix: com.pengcheng
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+
+settings:
+  base:
+    DEVELOPMENT_TEAM: CYYJZBB2K3
+    CODE_SIGN_STYLE: Automatic
+    SWIFT_VERSION: "5.0"
+
+targets:
+  # 共享模块：数据模型、网络、存储、通用界面
+  VodBoxCore:
+    type: framework
+    platform: iOS
+    deploymentTarget: "16.0"
+    sources:
+      - path: VodBoxCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.pengcheng.vodbox.core
+        PRODUCT_NAME: VodBoxCore
+        DEFINES_MODULE: YES
+        SKIP_INSTALL: YES
+        BUILD_LIBRARY_FOR_DISTRIBUTION: NO
+        TARGETED_DEVICE_FAMILY: "1,2"
+        GENERATE_INFOPLIST_FILE: YES
+
+  # iPhone 端
+  VodBox:
+    type: application
+    platform: iOS
+    deploymentTarget: "16.0"
+    sources:
+      - path: VodBoxApp
+    dependencies:
+      - target: VodBoxCore
+        embed: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.pengcheng.vodbox
+        PRODUCT_NAME: VodBox
+        MARKETING_VERSION: "2.0"
+        CURRENT_PROJECT_VERSION: "2"
+        TARGETED_DEVICE_FAMILY: "1"
+        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_FILE: VodBoxApp/Info.plist
+        ENABLE_BITCODE: NO
+
+  # iPad 端
+  VodBoxPad:
+    type: application
+    platform: iOS
+    deploymentTarget: "16.0"
+    sources:
+      - path: VodBoxPad
+    dependencies:
+      - target: VodBoxCore
+        embed: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.pengcheng.vodboxpad
+        PRODUCT_NAME: VodBoxPad
+        MARKETING_VERSION: "2.0"
+        CURRENT_PROJECT_VERSION: "2"
+        TARGETED_DEVICE_FAMILY: "2"
+        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_FILE: VodBoxPad/Info.plist
+        ENABLE_BITCODE: NO
