@@ -1,0 +1,3 @@
+// 构建期注入的服务端地址（不在 Swift 源码里硬编码）
+// 注意：xcconfig 里 // 是注释，所以用 $() 断开
+SERVER_BASE_URL = https:/$()/libretv.minocc.top

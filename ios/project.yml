@@ -5,6 +5,10 @@ options:
     iOS: "16.0"
   createIntermediateGroups: true
 
+configFiles:
+  Debug: Config.xcconfig
+  Release: Config.xcconfig
+
 settings:
   base:
     DEVELOPMENT_TEAM: CYYJZBB2K3

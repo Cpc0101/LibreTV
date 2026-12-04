@@ -5,17 +5,34 @@ import Foundation
 public enum ServerConfig {
     private static let key = "server.baseURL"
 
-    /// 不在客户端内置任何服务器地址：首次启动由用户填写自己的部署地址
+    /// 服务端地址来自构建期注入的 Info.plist（$(SERVER_BASE_URL)），
+    /// 源码里不硬编码；用户仍可在「我的 → 服务器」里覆盖。
+    public static var buildTimeURL: String {
+        (Bundle.main.object(forInfoDictionaryKey: "ServerBaseURL") as? String)?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    }
+
+    public static var hasBuildTimeURL: Bool {
+        !buildTimeURL.isEmpty && URLComponents(string: buildTimeURL)?.host != nil
+    }
+
     public static var baseURL: String {
-        get { UserDefaults.standard.string(forKey: key) ?? "" }
+        get {
+            let override = UserDefaults.standard.string(forKey: key) ?? ""
+            return override.isEmpty ? buildTimeURL : override
+        }
         set {
             var trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
             guard let comps = URLComponents(string: trimmed), comps.scheme != nil, comps.host != nil else {
-                UserDefaults.standard.set("", forKey: key)
+                UserDefaults.standard.removeObject(forKey: key)
                 return
             }
             while trimmed.hasSuffix("/") { trimmed.removeLast() }
-            UserDefaults.standard.set(trimmed, forKey: key)
+            if trimmed == buildTimeURL {
+                UserDefaults.standard.removeObject(forKey: key)
+            } else {
+                UserDefaults.standard.set(trimmed, forKey: key)
+            }
         }
     }
 
