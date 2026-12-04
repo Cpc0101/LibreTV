@@ -1,0 +1,23 @@
+import { NextResponse } from 'next/server';
+import { phoneFromRequest, readSync } from '@/lib/users';
+
+export const runtime = 'nodejs';
+
+/** 当前登录账户信息（Bearer token） */
+export async function GET(req: Request) {
+  const phone = phoneFromRequest(req);
+  if (!phone) {
+    return NextResponse.json({ success: false, error: '未登录或登录已过期' }, { status: 401 });
+  }
+
+  const sync = readSync(phone);
+  return NextResponse.json({
+    success: true,
+    phone,
+    sync: {
+      favorites: Array.isArray(sync.favorites) ? sync.favorites.length : 0,
+      history: Array.isArray(sync.history) ? sync.history.length : 0,
+      updatedAt: sync.updatedAt,
+    },
+  });
+}

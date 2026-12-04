@@ -1,6 +1,6 @@
 # 影视盒 iOS / iPadOS 原生客户端
 
-基于 LibreTV 的点播源体系做的原生播放器，**不依赖 LibreTV 服务端**，直接请求各采集站的苹果CMS v10 接口。
+基于 LibreTV 的点播源体系与账户体系做的原生播放器：搜索/播放直接请求采集站，登录、收藏、历史、首页推荐走 LibreTV 服务端。
 
 ## 模块划分
 
@@ -8,31 +8,45 @@
 
 | 模块 | 类型 | 设备 | Bundle ID | 职责 |
 |---|---|---|---|---|
-| `VodBoxCore` | framework | Universal | `com.pengcheng.vodbox.core` | 数据模型、采集站网络层、登录/历史/关注存储、播放器与通用界面 |
+| `VodBoxCore` | framework | Universal | `com.pengcheng.vodbox.core` | 数据模型、采集站网络层、账户/同步、播放器、通用界面 |
 | `VodBoxApp` | application | iPhone (`family = 1`) | `com.pengcheng.vodbox` | 底部 TabView：搜索 / 关注 / 我的 |
 | `VodBoxPad` | application | iPad (`family = 2`) | `com.pengcheng.vodboxpad` | `NavigationSplitView` 侧边栏 + 详情双栏 |
 
-两个 App 只写外壳，界面主体复用 `VodBoxCore`，所以功能天然一致，交互按设备形态分化。
+两个 App 只写外壳，界面主体复用 `VodBoxCore`。
 
 ## 功能
 
+- **登录门禁**：搜索、播放、关注都要求登录，未登录显示登录引导
+- **账户**：手机号 + 密码，服务端校验，scrypt 加盐哈希存服务端，客户端只保留 Bearer 令牌（Keychain）
 - **搜索**：并发请求所有启用的采集源，同名结果按集数去重
-- **播放**：`AVPlayerViewController`，原生 HLS，支持画中画、AirPlay、全屏
-- **登录**：手机号 + 密码，密码加盐 SHA-256 后存 Keychain，账户信息存 UserDefaults
-- **历史**：记录剧集、集数、播放进度（每 5 秒落盘），再次打开自动续播
-- **关注**：详情页 ♥ 收藏，关注页可直接进入播放
-- **播放源**：增删改、开关、恢复默认，放在「我的」里
+- **播放**：`AVPlayerViewController`，原生 HLS，画中画 / AirPlay / 后台播放
+- **历史**：每 5 秒记录进度，再次打开自动续播，最多 100 条
+- **关注**：详情页 ♥ 收藏
+- **云同步**：收藏与历史登录后自动与服务端双向合并（按 `updatedAt` / `addedAt` 取新），变更后 1.5 秒防抖推送
+- **首页推荐**：豆瓣周榜 / 百度热播剧，点封面直接搜片源
+- **播放源**：增删改、开关、恢复默认
 
-## 数据存在哪
+## 与 LibreTV 服务端的接口
 
-| 数据 | 位置 |
-|---|---|
-| 点播源 | UserDefaults |
-| 账户 | UserDefaults + Keychain（密码哈希） |
-| 观看历史 | `Application Support/VodBox/history.json` |
-| 关注 | `Application Support/VodBox/favorites.json` |
+服务端新增以下路由（`src/app/api/account/`）：
 
-全部在本机，没有服务端。要做多设备同步，需要给 LibreTV 加一套用户接口，再把 `AccountStore` / `HistoryStore` 换成网络实现。
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| POST | `/api/account/register` | `{phone, password}` → `{success, token, phone}` |
+| POST | `/api/account/login` | 同上 |
+| GET | `/api/account/me` | Bearer，返回 `{phone, sync:{favorites,history,updatedAt}}` |
+| GET | `/api/account/sync` | Bearer，拉取收藏与历史 |
+| PUT | `/api/account/sync` | Bearer，覆盖写入 `{favorites:[], history:[]}`，上限 2MB |
+
+- 令牌：`base64url(phone).exp.hmacSHA256`，有效期 30 天
+- 存储：`DATA_DIR`（默认 `<cwd>/.data`）下的 `users.json`，密码 scrypt 加盐
+- 原有 `PASSWORD` 站点密码机制保留，`guardRequest` 额外接受 `Authorization: Bearer <token>`，因此移动端不需要 Cookie
+
+部署注意：
+
+1. `DATA_DIR` 必须挂持久化卷，否则重建容器后账户丢失
+2. 多实例部署必须显式配置同一个 `ACCOUNT_SECRET`
+3. 更新后需要重新部署服务端，App 才能连上账户接口
 
 ## 构建
 
@@ -43,17 +57,30 @@ xcodegen generate
 open VodBox.xcodeproj
 ```
 
-命令行构建：
+命令行：
 
 ```bash
 xcodebuild -project VodBox.xcodeproj -scheme VodBox -configuration Release -sdk iphoneos build
 xcodebuild -project VodBox.xcodeproj -scheme VodBoxPad -configuration Release -sdk iphoneos build
 ```
 
-首次运行需在 Xcode 里填自己的 `DEVELOPMENT_TEAM`（`project.yml` 里的 `settings.base`）。
+首次运行需在 Xcode 里填自己的 `DEVELOPMENT_TEAM`。
+
+## 服务器地址
+
+默认 `http://192.168.190.84:8080`（开发机）。在 App 内 **我的 → 服务器地址** 改成自己的部署地址，登录页也留了入口。
+
+## 数据存放
+
+| 数据 | 位置 |
+|---|---|
+| 账户令牌 | Keychain `account.token` |
+| 手机号 | UserDefaults |
+| 观看历史 / 关注 | `Application Support/VodBox/*.json`，同时同步到服务端 |
+| 点播源 | UserDefaults |
 
 ## 已知限制
 
 - 采集站随时可能失效，失效后在「我的 → 播放源」里关掉或删除
-- 只支持提供 m3u8 直链的源；返回 `share` 页面的源会被过滤
+- 只支持提供 m3u8 直链的源，返回 `share` 页面的源会被过滤
 - iOS 侧签名为开发描述文件，到期需重新签名

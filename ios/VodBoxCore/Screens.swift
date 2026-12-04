@@ -150,6 +150,8 @@ public struct DetailScreen: View {
 
     @ObservedObject private var favorites = FavoriteStore.shared
     @ObservedObject private var history = HistoryStore.shared
+    @ObservedObject private var account = AccountStore.shared
+    @State private var showLogin = false
     @State private var currentIndex: Int = 0
     @State private var showFull = false
     @State private var startAt: Double = 0
@@ -183,6 +185,7 @@ public struct DetailScreen: View {
                 }
             }
         }
+        .sheet(isPresented: $showLogin) { LoginScreen() }
         .fullScreenCover(isPresented: $showFull) {
             if item.episodes.indices.contains(currentIndex) {
                 FullScreenPlayer(episode: item.episodes[currentIndex],
@@ -223,7 +226,14 @@ public struct DetailScreen: View {
     private func playerArea(wide: Bool) -> some View {
         ZStack {
             RoundedRectangle(cornerRadius: 12).fill(Color.black)
-            if let ep = currentEpisode {
+            if !account.isLoggedIn {
+                VStack(spacing: 12) {
+                    Image(systemName: "lock.fill").font(.system(size: 30)).foregroundStyle(.white.opacity(0.7))
+                    Text("登录后才能播放").font(.headline).foregroundStyle(.white)
+                    Button("去登录") { showLogin = true }
+                        .buttonStyle(.borderedProminent)
+                }
+            } else if let ep = currentEpisode {
                 PlayerView(url: ep.url, startAt: startAt, onProgress: saveProgress)
                     .clipShape(RoundedRectangle(cornerRadius: 12))
                 VStack {
@@ -299,6 +309,8 @@ public struct LoginScreen: View {
     @State private var phone = ""
     @State private var password = ""
     @State private var isRegister = false
+    @State private var serverURL = ServerConfig.baseURL
+    @State private var showServer = false
 
     public init() {}
 
@@ -317,24 +329,48 @@ public struct LoginScreen: View {
                     if let error = account.lastError {
                         Text(error).foregroundStyle(.red)
                     } else {
-                        Text("账户与密码保存在本机 Keychain，密码只存加盐哈希。")
+                        Text("密码由服务器校验，令牌保存在本机 Keychain。")
                     }
                 }
 
                 Section {
-                    Button(isRegister ? "注册并登录" : "登录") {
-                        let ok = isRegister
-                        ? account.register(phone: phone, password: password)
-                        : account.login(phone: phone, password: password)
-                        if ok { dismiss() }
-                    }
-                    .frame(maxWidth: .infinity)
+                    if account.busy {
+                        HStack { Spacer(); ProgressView(); Spacer() }
+                    } else {
+                        Button(isRegister ? "注册并登录" : "登录") {
+                            let register = isRegister
+                            Task {
+                                let ok = register
+                                ? await account.register(phone: phone, password: password)
+                                : await account.login(phone: phone, password: password)
+                                if ok { dismiss() }
+                            }
+                        }
+                        .frame(maxWidth: .infinity)
 
-                    Button(isRegister ? "已有账户，去登录" : "没有账户，去注册") {
-                        account.clearError()
-                        isRegister.toggle()
+                        Button(isRegister ? "已有账户，去登录" : "没有账户，去注册") {
+                            account.clearError()
+                            isRegister.toggle()
+                        }
+                        .frame(maxWidth: .infinity)
                     }
-                    .frame(maxWidth: .infinity)
+                }
+
+                Section {
+                    DisclosureGroup("服务器地址", isExpanded: $showServer) {
+                        TextField("http://example.com", text: $serverURL)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .keyboardType(.URL)
+                        Button("保存地址") {
+                            ServerConfig.baseURL = serverURL
+                            account.clearError()
+                        }
+                    }
+                } footer: {
+                    Text("当前：\(ServerConfig.baseURL)")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
                 }
             }
             .navigationTitle("登录")
@@ -344,6 +380,7 @@ public struct LoginScreen: View {
                     Button("取消") { dismiss() }
                 }
             }
+            .onAppear { account.clearError() }
         }
     }
 }
@@ -470,5 +507,118 @@ public struct ContentUnavailableViewCompat: View {
             Text(subtitle).font(.footnote).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+
+// MARK: - 首页推荐位
+
+public struct RecommendRail: View {
+    public let section: RecommendService.Section
+    public let onTap: (RecommendItem) -> Void
+
+    public init(section: RecommendService.Section, onTap: @escaping (RecommendItem) -> Void) {
+        self.section = section
+        self.onTap = onTap
+    }
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(section.title).font(.headline).padding(.horizontal, 16)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 12) {
+                    ForEach(section.items) { item in
+                        Button { onTap(item) } label: {
+                            VStack(alignment: .leading, spacing: 5) {
+                                AsyncImage(url: URL(string: item.cover)) { image in
+                                    image.resizable().aspectRatio(contentMode: .fill)
+                                } placeholder: {
+                                    Rectangle().fill(Color(.tertiarySystemBackground))
+                                }
+                                .frame(width: 104, height: 148)
+                                .clipShape(RoundedRectangle(cornerRadius: 8))
+
+                                Text(item.title)
+                                    .font(.caption)
+                                    .lineLimit(1)
+                                    .frame(width: 104, alignment: .leading)
+                                if !item.rating.isEmpty {
+                                    Text("★ \(item.rating)")
+                                        .font(.caption2)
+                                        .foregroundStyle(.orange)
+                                }
+                            }
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 16)
+            }
+        }
+    }
+}
+
+public struct LoginGateView: View {
+    public let title: String
+    public let subtitle: String
+    @State private var showLogin = false
+
+    public init(title: String = "登录后开始使用", subtitle: String = "搜索、播放、收藏都需要登录") {
+        self.title = title
+        self.subtitle = subtitle
+    }
+
+    public var body: some View {
+        VStack(spacing: 14) {
+            Image(systemName: "person.badge.key").font(.system(size: 52)).foregroundStyle(.secondary)
+            Text(title).font(.title3).bold()
+            Text(subtitle).font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            Button("登录 / 注册") { showLogin = true }
+                .buttonStyle(.borderedProminent)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding()
+        .sheet(isPresented: $showLogin) { LoginScreen() }
+    }
+}
+
+// MARK: - 服务器设置
+
+public struct ServerSettingsScreen: View {
+    @State private var value = ServerConfig.baseURL
+    @State private var saved = false
+
+    public init() {}
+
+    public var body: some View {
+        Form {
+            Section {
+                TextField("http://example.com:8080", text: $value)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .keyboardType(.URL)
+                Button("保存") {
+                    ServerConfig.baseURL = value
+                    value = ServerConfig.baseURL
+                    saved = true
+                }
+                Button("恢复默认地址") {
+                    UserDefaults.standard.removeObject(forKey: "server.baseURL")
+                    value = ServerConfig.baseURL
+                }
+            } header: {
+                Text("LibreTV 服务端地址")
+            } footer: {
+                Text("登录、收藏与历史同步、首页推荐都走这个地址。必须是你能访问到的 LibreTV 部署。")
+            }
+
+            Section("当前生效") {
+                Text(ServerConfig.baseURL).font(.footnote).foregroundStyle(.secondary)
+            }
+        }
+        .navigationTitle("服务器")
+        .alert("已保存", isPresented: $saved) {
+            Button("好", role: .cancel) {}
+        }
     }
 }

@@ -69,91 +69,6 @@ enum Keychain {
     }
 }
 
-// MARK: - 登录账户（手机号 + 密码）
-
-public struct Account: Codable, Equatable {
-    public var phone: String
-    public var createdAt: Date
-
-    public init(phone: String, createdAt: Date) {
-        self.phone = phone
-        self.createdAt = createdAt
-    }
-}
-
-public final class AccountStore: ObservableObject {
-    public static let shared = AccountStore()
-
-    @Published public private(set) var account: Account?
-    @Published public private(set) var lastError: String?
-
-    private let accountKey = "account.current"
-
-    private init() {
-        account = UserDefaults.standard.data(forKey: accountKey)
-            .flatMap { try? JSONDecoder().decode(Account.self, from: $0) }
-    }
-
-    public var isLoggedIn: Bool { account != nil }
-
-    private func hash(_ password: String, salt: String) -> String {
-        let digest = SHA256.hash(data: Data((salt + password).utf8))
-        return digest.map { String(format: "%02x", $0) }.joined()
-    }
-
-    private func passwordKey(_ phone: String) -> String { "pwd.\(phone)" }
-
-    @discardableResult
-    public func register(phone: String, password: String) -> Bool {
-        guard Self.validPhone(phone) else { lastError = "手机号格式不对，需要 11 位数字"; return false }
-        guard password.count >= 6 else { lastError = "密码至少 6 位"; return false }
-        guard Keychain.get(passwordKey(phone)) == nil else { lastError = "该手机号已注册，请直接登录"; return false }
-
-        let salt = UUID().uuidString
-        Keychain.set(salt + "$" + hash(password, salt: salt), for: passwordKey(phone))
-        persist(Account(phone: phone, createdAt: Date()))
-        lastError = nil
-        return true
-    }
-
-    @discardableResult
-    public func login(phone: String, password: String) -> Bool {
-        guard Self.validPhone(phone) else { lastError = "手机号格式不对"; return false }
-        guard let stored = Keychain.get(passwordKey(phone)) else { lastError = "该手机号还没注册"; return false }
-        let parts = stored.components(separatedBy: "$")
-        guard parts.count == 2 else { lastError = "账户数据异常，请重新注册"; return false }
-        guard hash(password, salt: parts[0]) == parts[1] else { lastError = "密码不对"; return false }
-
-        persist(Account(phone: phone, createdAt: Date()))
-        lastError = nil
-        return true
-    }
-
-    public func logout() {
-        account = nil
-        UserDefaults.standard.removeObject(forKey: accountKey)
-    }
-
-    public func clearError() { lastError = nil }
-
-    private func persist(_ value: Account) {
-        account = value
-        if let data = try? JSONEncoder().encode(value) {
-            UserDefaults.standard.set(data, forKey: accountKey)
-        }
-    }
-
-    public static func validPhone(_ phone: String) -> Bool {
-        let digits = phone.filter { $0.isNumber }
-        return digits.count == 11 && digits.first == "1"
-    }
-
-    public var maskedPhone: String {
-        guard let phone = account?.phone, phone.count == 11 else { return "" }
-        return phone.prefix(3) + "****" + phone.suffix(4)
-    }
-}
-
 // MARK: - 历史记录
 
 public struct StoredEpisode: Codable, Hashable {
@@ -248,7 +163,22 @@ public final class HistoryStore: ObservableObject {
         persist()
     }
 
-    private func persist() { JSONStore.save(records, to: file) }
+    /// 与服务端数据合并，按 updatedAt 取新
+    public func merge(_ incoming: [HistoryRecord]) {
+        var byName: [String: HistoryRecord] = [:]
+        for record in records { byName[record.name] = record }
+        for record in incoming {
+            if let existing = byName[record.name], existing.updatedAt >= record.updatedAt { continue }
+            byName[record.name] = record
+        }
+        records = byName.values.sorted { $0.updatedAt > $1.updatedAt }
+        persist()
+    }
+
+    private func persist() {
+        JSONStore.save(records, to: file)
+        SyncService.shared.schedulePush()
+    }
 }
 
 // MARK: - 关注
@@ -294,11 +224,28 @@ public final class FavoriteStore: ObservableObject {
                 episodes: item.episodes.map { StoredEpisode(name: $0.name, url: $0.url.absoluteString) },
                 addedAt: Date()), at: 0)
         }
-        JSONStore.save(items, to: file)
+        persist()
     }
 
     public func remove(id: String) {
         items.removeAll { $0.id == id }
+        persist()
+    }
+
+    /// 与服务端数据合并，按 addedAt 取新
+    public func merge(_ incoming: [FavoriteItem]) {
+        var byName: [String: FavoriteItem] = [:]
+        for item in items { byName[item.name] = item }
+        for item in incoming {
+            if let existing = byName[item.name], existing.addedAt >= item.addedAt { continue }
+            byName[item.name] = item
+        }
+        items = byName.values.sorted { $0.addedAt > $1.addedAt }
+        persist()
+    }
+
+    private func persist() {
         JSONStore.save(items, to: file)
+        SyncService.shared.schedulePush()
     }
 }
