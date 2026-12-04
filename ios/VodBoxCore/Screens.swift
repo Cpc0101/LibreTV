@@ -368,7 +368,7 @@ public struct LoginScreen: View {
                         }
                     }
                 } footer: {
-                    Text("当前：\(ServerConfig.baseURL)")
+                    Text(ServerConfig.baseURL.isEmpty ? "尚未设置服务器地址" : "当前：\(ServerConfig.baseURL)")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
@@ -433,56 +433,131 @@ public struct HistoryScreen: View {
     }
 }
 
-// MARK: - 播放源设置
+// MARK: - 播放源（服务端下发）
 
 public struct SourceSettingsScreen: View {
     @ObservedObject private var store = SourceStore.shared
-    @State private var newName = ""
-    @State private var newAPI = ""
-    @State private var showAdd = false
 
     public init() {}
 
     public var body: some View {
         List {
             Section {
-                ForEach($store.sources) { $source in
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(source.name)
-                            Text(source.api).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                if store.sources.isEmpty {
+                    if store.loading {
+                        HStack { ProgressView(); Text("正在从服务端拉取…").foregroundStyle(.secondary) }
+                    } else {
+                        Text(store.lastError ?? "服务端没有下发点播源")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                } else {
+                    ForEach($store.sources) { $source in
+                        Toggle(isOn: $source.enabled) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(source.name)
+                                Text(source.api).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                            }
                         }
-                        Spacer()
-                        Toggle("", isOn: $source.enabled).labelsHidden()
                     }
                 }
-                .onDelete { store.sources.remove(atOffsets: $0) }
             } header: {
-                Text("点播源（\(store.sources.filter { $0.enabled }.count) 个已启用）")
+                Text("点播源（\(store.enabledSources.count)/\(store.sources.count) 启用）")
             } footer: {
-                Text("关闭的源不参与搜索。源失效可左滑删除，或恢复默认。")
+                Text("点播源由服务端 DEFAULT_SOURCES 环境变量下发，客户端不内置任何地址。这里只控制本机是否参与搜索。")
             }
 
             Section {
-                Button("添加点播源") { showAdd = true }
-                Button("恢复默认源", role: .destructive) { store.reset() }
+                Button {
+                    Task { await store.refreshFromServer() }
+                } label: {
+                    Label("从服务端刷新", systemImage: "arrow.clockwise")
+                }
+            } footer: {
+                if let error = store.lastError, !store.sources.isEmpty {
+                    Text(error).foregroundStyle(.orange)
+                }
             }
         }
         .navigationTitle("播放源")
-        .alert("添加点播源", isPresented: $showAdd) {
-            TextField("名称", text: $newName)
-            TextField("https://example.com/api.php/provide/vod", text: $newAPI)
+        .task {
+            if store.sources.isEmpty { await store.refreshFromServer() }
+        }
+    }
+}
+
+// MARK: - 首次启动：填写服务端地址
+
+public struct ServerSetupView: View {
+    public var onConfigured: () -> Void
+
+    @State private var value = ""
+    @State private var checking = false
+    @State private var error: String?
+
+    public init(onConfigured: @escaping () -> Void) {
+        self.onConfigured = onConfigured
+    }
+
+    public var body: some View {
+        VStack(spacing: 20) {
+            Spacer()
+            Image(systemName: "server.rack").font(.system(size: 56)).foregroundStyle(Color.accentColor)
+            Text("连接你的 LibreTV").font(.title2).bold()
+            Text("填写你部署的 LibreTV 地址，登录、点播源、收藏与历史都从这个服务端来")
+                .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+
+            TextField("https://your-domain.com", text: $value)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
-            Button("取消", role: .cancel) { newName = ""; newAPI = "" }
-            Button("添加") {
-                let api = newAPI.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !api.isEmpty else { return }
-                store.sources.append(VodSource(name: newName.isEmpty ? "自定义源" : newName, api: api))
-                newName = ""; newAPI = ""
+                .keyboardType(.URL)
+                .padding(12)
+                .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 10))
+                .padding(.horizontal, 24)
+
+            if let error {
+                Text(error).font(.footnote).foregroundStyle(.red)
             }
-        } message: {
-            Text("填苹果CMS v10 采集接口地址")
+
+            Button {
+                Task { await connect() }
+            } label: {
+                HStack {
+                    if checking { ProgressView().tint(.white) }
+                    Text(checking ? "连接中…" : "连接")
+                }
+                .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(checking || value.trimmingCharacters(in: .whitespaces).isEmpty)
+            .padding(.horizontal, 24)
+            Spacer()
+        }
+        .padding()
+    }
+
+    private func connect() async {
+        checking = true
+        error = nil
+        defer { Task { @MainActor in checking = false } }
+
+        var candidate = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        while candidate.hasSuffix("/") { candidate.removeLast() }
+        guard URLComponents(string: candidate)?.host != nil else {
+            error = "地址不合法，需要带 http:// 或 https://"
+            return
+        }
+
+        let previous = ServerConfig.baseURL
+        ServerConfig.baseURL = candidate
+        do {
+            let status = try await APIClient.send(path: "/api/status")
+            guard status["version"] != nil || status["passwordRequired"] != nil else {
+                throw APIError.server("这个地址看起来不是 LibreTV")
+            }
+            await MainActor.run { onConfigured() }
+        } catch {
+            ServerConfig.baseURL = previous
+            await MainActor.run { self.error = error.localizedDescription }
         }
     }
 }

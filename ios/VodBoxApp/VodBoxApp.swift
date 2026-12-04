@@ -25,18 +25,28 @@ enum AudioSession {
 
 struct RootTabView: View {
     @ObservedObject private var account = AccountStore.shared
+    @State private var configured = ServerConfig.isConfigured
 
     var body: some View {
-        TabView {
-            SearchTab()
-                .tabItem { Label("搜索", systemImage: "magnifyingglass") }
-            FollowingTab()
-                .tabItem { Label("关注", systemImage: "heart") }
-            MineTab()
-                .tabItem { Label("我的", systemImage: "person.crop.circle") }
+        Group {
+            if configured {
+                TabView {
+                    SearchTab()
+                        .tabItem { Label("搜索", systemImage: "magnifyingglass") }
+                    FollowingTab()
+                        .tabItem { Label("关注", systemImage: "heart") }
+                    MineTab()
+                        .tabItem { Label("我的", systemImage: "person.crop.circle") }
+                }
+                .tint(.accentColor)
+                .task {
+                    await account.refresh()
+                    await SourceStore.shared.refreshFromServer()
+                }
+            } else {
+                ServerSetupView { configured = true }
+            }
         }
-        .tint(.accentColor)
-        .task { await account.refresh() }
     }
 }
 

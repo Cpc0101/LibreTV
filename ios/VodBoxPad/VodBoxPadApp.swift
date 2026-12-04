@@ -37,14 +37,26 @@ struct PadRootView: View {
     @State private var loading = false
     @State private var sections: [RecommendService.Section] = []
 
+    @State private var configured = ServerConfig.isConfigured
+
     var body: some View {
-        NavigationSplitView {
-            sidebar
-                .navigationSplitViewColumnWidth(min: 320, ideal: 380, max: 500)
-        } detail: {
-            detail
+        Group {
+            if configured {
+                NavigationSplitView {
+                    sidebar
+                        .navigationSplitViewColumnWidth(min: 320, ideal: 380, max: 500)
+                } detail: {
+                    detail
+                }
+                .task {
+                    await account.refresh()
+                    await SourceStore.shared.refreshFromServer()
+                    await loadRecommendIfNeeded()
+                }
+            } else {
+                ServerSetupView { configured = true }
+            }
         }
-        .task { await account.refresh(); await loadRecommendIfNeeded() }
     }
 
     private var sidebar: some View {

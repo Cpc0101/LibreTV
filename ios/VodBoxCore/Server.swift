@@ -5,24 +5,21 @@ import Foundation
 public enum ServerConfig {
     private static let key = "server.baseURL"
 
-    /// 默认指向开发机，用户可在「我的 → 服务器」里改成自己的部署地址
-    public static let defaultBaseURL = "http://192.168.190.84:8080"
-
+    /// 不在客户端内置任何服务器地址：首次启动由用户填写自己的部署地址
     public static var baseURL: String {
-        get {
-            let value = UserDefaults.standard.string(forKey: key) ?? ""
-            return value.isEmpty ? defaultBaseURL : value
-        }
+        get { UserDefaults.standard.string(forKey: key) ?? "" }
         set {
             var trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard let comps = URLComponents(string: trimmed), comps.scheme != nil, comps.host != nil else {
+                UserDefaults.standard.set("", forKey: key)
+                return
+            }
             while trimmed.hasSuffix("/") { trimmed.removeLast() }
             UserDefaults.standard.set(trimmed, forKey: key)
         }
     }
 
-    public static var isUsingDefault: Bool {
-        (UserDefaults.standard.string(forKey: key) ?? "").isEmpty
-    }
+    public static var isConfigured: Bool { !baseURL.isEmpty }
 
     public static func url(_ path: String, query: [String: String] = [:]) -> URL? {
         guard var comps = URLComponents(string: baseURL + path) else { return nil }
@@ -144,6 +141,7 @@ public final class AccountStore: ObservableObject {
                 lastError = nil
             }
             await SyncService.shared.pull()
+            await SourceStore.shared.refreshFromServer()
             return true
         } catch {
             await MainActor.run { lastError = error.localizedDescription }

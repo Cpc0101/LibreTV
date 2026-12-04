@@ -59,44 +59,71 @@ public struct VodSource: Codable, Identifiable, Hashable {
     }
 }
 
-// MARK: - 点播源管理
+// MARK: - 点播源（由服务端下发，客户端不内置）
 
 public final class SourceStore: ObservableObject {
     public static let shared = SourceStore()
 
-    private let key = "vod.sources.v1"
+    private let cacheKey = "vod.sources.cache.v2"
 
-    public static let builtins: [VodSource] = [
-        VodSource(name: "360资源", api: "https://www.360zy.com/api.php/provide/vod"),
-        VodSource(name: "魔都资源", api: "https://www.mdzyapi.com/api.php/provide/vod"),
-        VodSource(name: "光速资源", api: "https://api.guangsuapi.com/api.php/provide/vod"),
-        VodSource(name: "金鹰资源", api: "https://jyzyapi.com/api.php/provide/vod"),
-        VodSource(name: "虎牙资源", api: "https://www.huyaapi.com/api.php/provide/vod"),
-        VodSource(name: "百度资源", api: "https://api.apibdzy.com/api.php/provide/vod"),
-        VodSource(name: "非凡资源", api: "https://api.ffzyapi.com/api.php/provide/vod"),
-    ]
-
+    /// 服务端 DEFAULT_SOURCES 下发的点播源；enabled 是本机开关
     @Published public var sources: [VodSource] {
         didSet { save() }
     }
+    @Published public private(set) var lastError: String?
+    @Published public private(set) var loading = false
 
     private init() {
-        if let data = UserDefaults.standard.data(forKey: key),
-           let decoded = try? JSONDecoder().decode([VodSource].self, from: data) {
-            sources = decoded
-        } else {
-            sources = Self.builtins
+        sources = UserDefaults.standard.data(forKey: cacheKey)
+            .flatMap { try? JSONDecoder().decode([VodSource].self, from: $0) } ?? []
+    }
+
+    public var enabledSources: [VodSource] { sources.filter { $0.enabled } }
+
+    /// 从 LibreTV 服务端拉取 `/api/status` 里的 defaultSources
+    public func refreshFromServer() async {
+        await MainActor.run { loading = true; lastError = nil }
+        defer { Task { @MainActor in loading = false } }
+
+        do {
+            let status = try await APIClient.send(path: "/api/status", token: AccountStore.shared.token)
+            let raw = status["defaultSources"] ?? []
+            guard JSONSerialization.isValidJSONObject(raw),
+                  let data = try? JSONSerialization.data(withJSONObject: raw),
+                  let parsed = try? JSONDecoder().decode([ServerSource].self, from: data) else {
+                await MainActor.run { lastError = "服务端返回的点播源格式不对" }
+                return
+            }
+
+            let previous = Dictionary(uniqueKeysWithValues: sources.map { ($0.api, $0.enabled) })
+            let mapped = parsed.map { item in
+                VodSource(name: item.name,
+                          api: item.url,
+                          enabled: previous[item.url] ?? true)
+            }
+
+            await MainActor.run {
+                sources = mapped
+                lastError = mapped.isEmpty ? "服务端没有配置点播源（DEFAULT_SOURCES）" : nil
+            }
+        } catch {
+            await MainActor.run { lastError = error.localizedDescription }
         }
     }
 
     private func save() {
         if let data = try? JSONEncoder().encode(sources) {
-            UserDefaults.standard.set(data, forKey: key)
+            UserDefaults.standard.set(data, forKey: cacheKey)
         }
     }
+}
 
-    public func reset() { sources = Self.builtins }
-    public var enabledSources: [VodSource] { sources.filter { $0.enabled } }
+/// 服务端 /api/status 里的 defaultSources 结构
+struct ServerSource: Codable {
+    let name: String
+    let url: String
+    let detail: String?
+    let isAdult: Bool?
 }
 
 // MARK: - 苹果CMS 采集接口
