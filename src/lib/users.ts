@@ -21,20 +21,9 @@ export interface UserRecord {
   salt: string;
   hash: string;
   createdAt: number;
-  /** 会员到期时间（毫秒）。首次登录才写入 5 天试用，过期后不再自动续。 */
-  memberUntil?: number;
+  /** 年费 SKU 的到期时间（毫秒）。没有购买记录就不是会员，不发放试用。 */
+  paidUntil?: number;
   sync?: SyncBlob;
-}
-
-const TRIAL_MS = 5 * 24 * 60 * 60 * 1000;
-
-/**
- * 会员开关。未设置或任何非关闭值都视为开启，避免漏配后把现网会员关掉。
- * 关闭仅接受 0 / false / off / no。
- */
-export function membershipEnabled(): boolean {
-  const raw = String(process.env['MEMBERSHIP_ENABLED'] ?? '').trim().toLowerCase();
-  return raw !== '0' && raw !== 'false' && raw !== 'off' && raw !== 'no';
 }
 
 export const LIBRETV_YEARLY_SKU = {
@@ -131,7 +120,6 @@ export function registerUser(rawPhone: string, password: string): AuthResult {
     createdAt: now,
     sync: { favorites: [], history: [], updatedAt: 0 },
   };
-  if (membershipEnabled()) record.memberUntil = now + TRIAL_MS;
   store[phone] = record;
   writeStore(store);
 
@@ -151,32 +139,15 @@ export function loginUser(rawPhone: string, password: string): AuthResult {
     return { ok: false, error: '密码不对', status: 401 };
   }
 
-  if (membershipEnabled()) ensureTrial(phone);
   return { ok: true, token: issueToken(phone), phone };
 }
 
-/** 没有会员记录时发 5 天试用。已过期的不延长。开关关闭时不发放、不改记录。 */
-export function ensureTrial(phone: string): number | null {
-  if (!membershipEnabled()) return null;
-  const store = readStore();
-  const record = store[phone];
-  if (!record) return null;
-  if (record.memberUntil == null) {
-    record.memberUntil = Date.now() + TRIAL_MS;
-    writeStore(store);
-  }
-  return record.memberUntil;
-}
-
-export function membershipOf(phone: string): { memberUntil: number | null; memberActive: boolean; membershipEnabled: boolean } | null {
+/** 只有已购买的年费到期时间算会员。旧的试用 memberUntil 不能播放。 */
+export function membershipOf(phone: string): { memberUntil: number | null; memberActive: boolean } | null {
   const record = readStore()[phone];
   if (!record) return null;
-  if (!membershipEnabled()) {
-    return { memberUntil: null, memberActive: true, membershipEnabled: false };
-  }
-  const until = ensureTrial(phone);
-  if (until == null) return null;
-  return { memberUntil: until, memberActive: Date.now() < until, membershipEnabled: true };
+  const until = typeof record.paidUntil === 'number' ? record.paidUntil : null;
+  return { memberUntil: until, memberActive: until != null && Date.now() < until };
 }
 
 /** token = base64url(phone).exp.hmac */

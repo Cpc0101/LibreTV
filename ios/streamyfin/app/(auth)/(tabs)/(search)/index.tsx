@@ -8,6 +8,7 @@ import {
   type LibreVideo,
   fetchSources,
   firstPlayableUrl,
+  posterUri,
   readMembership,
   searchSource,
 } from "@/utils/libretv";
@@ -47,6 +48,8 @@ export default function SearchPage() {
         const videos = await searchSource(source, text);
         if (!videos.length) return;
         count += videos.length;
+        setBusy(false);
+        setNotice(`服务器片源返回 ${count} 条`);
         setResults((current) => {
           const next = [...current];
           for (const video of videos) {
@@ -62,11 +65,16 @@ export default function SearchPage() {
   };
 
   const open = async (video: LibreVideo) => {
+    const token = storage.getString("libretvToken") || storage.getString("token") || "";
+    if (!token) {
+      router.replace("/login");
+      return;
+    }
     const gate = await readMembership();
-    if (gate.enabled && !gate.memberActive) {
+    if (!gate.memberActive) {
       const price = storage.getString("libretvPrice") || "19.9";
       const days = storage.getString("libretvDays") || "365";
-      setNotice(`会员已到期 · 年费 ${price} 元 / ${days} 天`);
+      setNotice(`需要购买年费会员后才能播放 · ${price} 元 / ${days} 天`);
       return;
     }
     const url = firstPlayableUrl(video.playUrl);
@@ -100,7 +108,7 @@ export default function SearchPage() {
             onPress={() => open(video)}
           >
             <Image
-              source={video.pic ? { uri: video.pic } : undefined}
+              source={posterUri(video.pic) ? { uri: posterUri(video.pic) } : undefined}
               style={{ width: 122, height: 174, borderRadius: 12, backgroundColor: "#222" }}
             />
             <Text numberOfLines={2} style={{ color: "white", marginTop: 6 }}>{video.name}</Text>

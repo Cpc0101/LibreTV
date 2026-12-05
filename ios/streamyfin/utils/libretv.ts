@@ -64,41 +64,50 @@ export async function loginLibreTV(phone: string, password: string, register: bo
   );
   const token = String(body.token || "");
   if (!token) throw new Error("服务器返回数据异常");
-  const membershipEnabled = body.membershipEnabled !== false;
   return {
     token,
     phone: String(body.phone || digits),
     memberActive: body.memberActive === true,
-    membershipEnabled,
     yearlyPriceYuan: "19.9",
     yearlyDays: 365,
   };
 }
 
-/** 读取账户接口上的会员开关。关则为 false；缺省或请求失败保持已记住的值，缺省开启。 */
-export async function readMembership(): Promise<{ enabled: boolean; memberActive: boolean }> {
-  const storedEnabled = storage.getString("libretvMembership") !== "0";
-  const storedActive = storage.getString("libretvMember") === "1";
+/** 向账户接口核对是否已购买年费。核对失败时不允许播放，避免沿用旧的试用标记。 */
+export async function readMembership(): Promise<{ memberActive: boolean }> {
   const token = storage.getString("libretvToken") || storage.getString("token") || "";
+  if (!token) return { memberActive: false };
   const body = await withDeadline(
     fetch(`${LIBRETV_ORIGIN}/api/account/me`, {
-      headers: {
-        Accept: "application/json",
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      },
+      headers: { Accept: "application/json", Authorization: `Bearer ${token}` },
     }).then(async (response) => (await response.json().catch(() => ({}))) as Record<string, unknown>),
     8000,
     null as Record<string, unknown> | null,
   );
-  if (!body || typeof body.membershipEnabled !== "boolean") {
-    return { enabled: storedEnabled, memberActive: storedActive };
+  const memberActive = body?.memberActive === true;
+  storage.set("libretvMember", memberActive ? "1" : "0");
+  return { memberActive };
+}
+
+export function posterUri(pic: string): string {
+  const url = normalizePic(pic);
+  if (!url) return "";
+  try {
+    const host = new URL(url).hostname.toLowerCase();
+    if (host === "jinyingimage.com" || host.endsWith(".jinyingimage.com")) {
+      return `${LIBRETV_ORIGIN}/api/proxy?url=${encodeURIComponent(url)}`;
+    }
+  } catch {
+    return url;
   }
-  const enabled = body.membershipEnabled;
-  storage.set("libretvMembership", enabled ? "1" : "0");
-  const memberActive = typeof body.memberActive === "boolean" ? body.memberActive : storedActive;
-  if (!enabled) storage.set("libretvMember", "1");
-  else if (typeof body.memberActive === "boolean") storage.set("libretvMember", memberActive ? "1" : "0");
-  return { enabled, memberActive: !enabled || memberActive };
+  return url;
+}
+
+function normalizePic(raw: string): string {
+  const text = raw.trim().replace(/\\\//g, "/");
+  const match = text.match(/https?:\/\/[^\s"'<>]+/i);
+  if (!match) return "";
+  return match[0].replace(/[),;]+$/, "");
 }
 
 export async function refreshSku() {

@@ -11,8 +11,6 @@ final class LibreTVAccount: ObservableObject {
     @Published private(set) var lastError: String?
     @Published private(set) var busy = false
     @Published private(set) var memberActive = false
-    /// 服务端 MEMBERSHIP_ENABLED。缺省开启，关闭后不再用试用或年费拦截播放。
-    @Published private(set) var membershipEnabled = true
     @Published private(set) var yearlyPriceYuan = "19.9"
     @Published private(set) var yearlyDays = 365
 
@@ -24,7 +22,7 @@ final class LibreTVAccount: ObservableObject {
     }
 
     var isLoggedIn: Bool { phone != nil && token != nil }
-    var canPlay: Bool { isLoggedIn && (!membershipEnabled || memberActive) }
+    var canPlay: Bool { isLoggedIn && memberActive }
     var token: String? { KeychainStore.get(tokenKey) }
 
     var maskedPhone: String {
@@ -34,7 +32,7 @@ final class LibreTVAccount: ObservableObject {
 
     var gateMessage: String {
         if !isLoggedIn { return "登录后才能播放" }
-        return "会员已到期 · 年费 \(yearlyPriceYuan) 元 / \(yearlyDays) 天"
+        return "需要购买年费会员 · \(yearlyPriceYuan) 元 / \(yearlyDays) 天"
     }
 
     func refresh() async {
@@ -67,7 +65,6 @@ final class LibreTVAccount: ObservableObject {
         UserDefaults.standard.removeObject(forKey: phoneKey)
         phone = nil
         memberActive = false
-        membershipEnabled = true
         lastError = nil
     }
 
@@ -103,13 +100,10 @@ final class LibreTVAccount: ObservableObject {
     }
 
     private func applyMembership(_ result: [String: Any]) {
-        if let enabled = result["membershipEnabled"] as? Bool {
-            membershipEnabled = enabled
-        }
-        if !membershipEnabled {
-            memberActive = true
-        } else if let active = result["memberActive"] as? Bool {
+        if let active = result["memberActive"] as? Bool {
             memberActive = active
+        } else {
+            memberActive = false
         }
         applySku(result["sku"])
     }

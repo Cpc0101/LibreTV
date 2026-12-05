@@ -1,15 +1,11 @@
 import { Stack } from "expo-router";
 import { useTranslation } from "react-i18next";
 import { Platform } from "react-native";
-import { HeaderButtonGroup } from "@/components/common/HeaderButton";
 import {
   nestedTabPageScreenOptions,
   stackScreenOptions,
   watchlistSheetScreenOptions,
 } from "@/components/stacks/NestedTabPageStack";
-import { SyncPlayButton } from "@/components/syncplay/SyncPlayButton";
-
-const Chromecast = Platform.isTV ? null : require("@/components/Chromecast");
 
 // Keeps cold boot on the Home tab.
 //
@@ -46,15 +42,6 @@ export default function IndexLayout() {
           headerBlurEffect: "none",
           headerTransparent: Platform.OS === "ios",
           headerShadowVisible: false,
-          // Sessions and Settings are in the More tab; the header keeps what
-          // is used while watching.
-          headerRight: () =>
-            Platform.isTV ? null : (
-              <HeaderButtonGroup>
-                <Chromecast.Chromecast />
-                <SyncPlayButton />
-              </HeaderButtonGroup>
-            ),
         }}
       />
       <Stack.Screen

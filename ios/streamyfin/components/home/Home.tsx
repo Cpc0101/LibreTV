@@ -9,6 +9,7 @@ import {
   fetchSources,
   firstPlayableUrl,
   latestFrom,
+  posterUri,
   readMembership,
 } from "@/utils/libretv";
 import { storage } from "@/utils/mmkv";
@@ -67,11 +68,16 @@ export function Home() {
   }, [load]);
 
   const open = async (video: LibreVideo) => {
+    const token = storage.getString("libretvToken") || storage.getString("token") || "";
+    if (!token) {
+      router.replace("/login");
+      return;
+    }
     const gate = await readMembership();
-    if (gate.enabled && !gate.memberActive) {
+    if (!gate.memberActive) {
       const price = storage.getString("libretvPrice") || "19.9";
       const days = storage.getString("libretvDays") || "365";
-      setError(`会员已到期 · 年费 ${price} 元 / ${days} 天`);
+      setError(`需要购买年费会员后才能播放 · ${price} 元 / ${days} 天`);
       return;
     }
     const url = firstPlayableUrl(video.playUrl);
@@ -118,7 +124,7 @@ export function Home() {
             {rail.videos.slice(0, 8).map((video) => (
               <Pressable key={`${video.sourceKey}-${video.id}`} onPress={() => open(video)} style={{ width: 122, marginRight: 12 }}>
                 <Image
-                  source={video.pic ? { uri: video.pic } : undefined}
+                  source={posterUri(video.pic) ? { uri: posterUri(video.pic) } : undefined}
                   style={{ width: 122, height: 174, borderRadius: 12, backgroundColor: "#222" }}
                   contentFit="cover"
                 />
