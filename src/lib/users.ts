@@ -23,6 +23,9 @@ export interface UserRecord {
   createdAt: number;
   /** 年费 SKU 的到期时间（毫秒）。没有购买记录就不是会员，不发放试用。 */
   paidUntil?: number;
+  lastPaidOrderId?: string;
+  pendingMerchantNo?: string;
+  pendingOrderId?: string;
   sync?: SyncBlob;
 }
 
@@ -142,12 +145,49 @@ export function loginUser(rawPhone: string, password: string): AuthResult {
   return { ok: true, token: issueToken(phone), phone };
 }
 
+const YEAR_MS = 365 * 24 * 60 * 60 * 1000;
+
+export type Membership = { memberUntil: number | null; memberActive: boolean; paid: boolean };
+
 /** 只有已购买的年费到期时间算会员。旧的试用 memberUntil 不能播放。 */
-export function membershipOf(phone: string): { memberUntil: number | null; memberActive: boolean } | null {
+export function membershipOf(phone: string): Membership | null {
   const record = readStore()[phone];
   if (!record) return null;
   const until = typeof record.paidUntil === 'number' ? record.paidUntil : null;
-  return { memberUntil: until, memberActive: until != null && Date.now() < until };
+  const paid = until != null && Date.now() < until;
+  return { memberUntil: until, memberActive: paid, paid };
+}
+
+export function rememberPendingOrder(phone: string, merchantNo: string, orderId: string): boolean {
+  const store = readStore();
+  const record = store[phone];
+  if (!record) return false;
+  record.pendingMerchantNo = merchantNo;
+  record.pendingOrderId = orderId;
+  writeStore(store);
+  return true;
+}
+
+export function pendingOrderOf(phone: string): { merchantNo: string; orderId: string } | null {
+  const record = readStore()[phone];
+  if (!record?.pendingMerchantNo || !record.pendingOrderId) return null;
+  return { merchantNo: record.pendingMerchantNo, orderId: record.pendingOrderId };
+}
+
+/** 确认一笔年费订单后延长 365 天。同一订单只入账一次。 */
+export function grantPaidYear(phone: string, orderId: string): Membership | null {
+  const store = readStore();
+  const record = store[phone];
+  if (!record) return null;
+  if (record.lastPaidOrderId !== orderId) {
+    const base = Math.max(Date.now(), record.paidUntil ?? 0);
+    record.paidUntil = base + YEAR_MS;
+    record.lastPaidOrderId = orderId;
+    record.pendingMerchantNo = undefined;
+    record.pendingOrderId = undefined;
+    writeStore(store);
+  }
+  return membershipOf(phone);
 }
 
 /** token = base64url(phone).exp.hmac */

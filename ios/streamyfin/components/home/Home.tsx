@@ -2,15 +2,16 @@ import { Image } from "expo-image";
 import { useCallback, useEffect, useState } from "react";
 import { Pressable, RefreshControl, ScrollView, View } from "react-native";
 import { Text } from "@/components/common/Text";
+import { Purchase } from "@/components/home/Purchase";
 import useRouter from "@/hooks/useAppRouter";
 import {
   type LibreSource,
   type LibreVideo,
   fetchSources,
-  firstPlayableUrl,
   latestFrom,
   posterUri,
   readMembership,
+  resolvePlaybackUrl,
 } from "@/utils/libretv";
 import { storage } from "@/utils/mmkv";
 
@@ -32,6 +33,7 @@ export function Home() {
   const [rails, setRails] = useState<Rail[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [buying, setBuying] = useState(false);
 
   const load = useCallback(async (keep: boolean) => {
     setLoading(true);
@@ -75,13 +77,14 @@ export function Home() {
     }
     const gate = await readMembership();
     if (!gate.memberActive) {
-      const price = storage.getString("libretvPrice") || "19.9";
-      const days = storage.getString("libretvDays") || "365";
-      setError(`需要购买年费会员后才能播放 · ${price} 元 / ${days} 天`);
+      setBuying(true);
       return;
     }
-    const url = firstPlayableUrl(video.playUrl);
-    if (!url) return;
+    const url = await resolvePlaybackUrl(video.playUrl);
+    if (!url) {
+      setError("这部没有可播放的 m3u8");
+      return;
+    }
     router.push({
       pathname: "/(auth)/player/libretv",
       params: { url, title: video.name },
@@ -95,8 +98,9 @@ export function Home() {
       : "没有可显示的片源";
 
   return (
+    <View style={{ flex: 1, backgroundColor: "#0e0e10" }}>
     <ScrollView
-      style={{ flex: 1, backgroundColor: "#0e0e10" }}
+      style={{ flex: 1 }}
       refreshControl={<RefreshControl refreshing={loading && rails.length > 0} onRefresh={() => load(true)} />}
       contentContainerStyle={{ paddingTop: 64, paddingBottom: 40 }}
     >
@@ -137,5 +141,7 @@ export function Home() {
         </View>
       ))}
     </ScrollView>
+    {buying ? <Purchase onClose={() => setBuying(false)} onPaid={() => setBuying(false)} /> : null}
+    </View>
   );
 }

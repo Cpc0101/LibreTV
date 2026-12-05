@@ -1177,9 +1177,14 @@ function useProtectedRoute(user: UserDto | null, loaded = false) {
     const inAuthGroup = segments.length > 1 && segments[0] === "(auth)";
     const isTopShelfLaunchRoute = segments[0] === "topshelf";
 
-    if (!user?.Id && inAuthGroup) {
+    const libreToken = storage.getString("libretvToken");
+    const signedIn = Boolean(user?.Id && libreToken);
+    const onLogin = segments[0] === "login";
+    if (!signedIn && !onLogin) {
       router.replace("/login");
-    } else if (user?.Id && !inAuthGroup && !isTopShelfLaunchRoute) {
+    } else if (signedIn && onLogin) {
+      router.replace("/(auth)/(tabs)/(home)/");
+    } else if (signedIn && !inAuthGroup && !isTopShelfLaunchRoute && !onLogin) {
       router.replace("/(auth)/(tabs)/(home)/");
     }
   }, [user, segments, loaded]);

@@ -2,14 +2,15 @@ import { useState } from "react";
 import { Pressable, ScrollView, TextInput, View } from "react-native";
 import { Image } from "expo-image";
 import { Text } from "@/components/common/Text";
+import { Purchase } from "@/components/home/Purchase";
 import useRouter from "@/hooks/useAppRouter";
 import {
   type LibreSource,
   type LibreVideo,
   fetchSources,
-  firstPlayableUrl,
   posterUri,
   readMembership,
+  resolvePlaybackUrl,
   searchSource,
 } from "@/utils/libretv";
 import { storage } from "@/utils/mmkv";
@@ -21,6 +22,7 @@ export default function SearchPage() {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("输入片名，向服务器片源查询");
   const [queried, setQueried] = useState("");
+  const [buying, setBuying] = useState(false);
 
   const search = async () => {
     const text = keyword.trim();
@@ -72,18 +74,20 @@ export default function SearchPage() {
     }
     const gate = await readMembership();
     if (!gate.memberActive) {
-      const price = storage.getString("libretvPrice") || "19.9";
-      const days = storage.getString("libretvDays") || "365";
-      setNotice(`需要购买年费会员后才能播放 · ${price} 元 / ${days} 天`);
+      setBuying(true);
       return;
     }
-    const url = firstPlayableUrl(video.playUrl);
-    if (!url) return;
+    const url = await resolvePlaybackUrl(video.playUrl);
+    if (!url) {
+      setNotice("这部没有可播放的 m3u8");
+      return;
+    }
     router.push({ pathname: "/(auth)/player/libretv", params: { url, title: video.name } });
   };
 
   return (
-    <ScrollView style={{ flex: 1, backgroundColor: "#0e0e10" }} contentContainerStyle={{ padding: 16, paddingTop: 72 }}>
+    <View style={{ flex: 1, backgroundColor: "#0e0e10" }}>
+    <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, paddingTop: 72 }}>
       <TextInput
         value={keyword}
         onChangeText={setKeyword}
@@ -117,5 +121,7 @@ export default function SearchPage() {
         ))}
       </View>
     </ScrollView>
+    {buying ? <Purchase onClose={() => setBuying(false)} onPaid={() => setBuying(false)} /> : null}
+    </View>
   );
 }

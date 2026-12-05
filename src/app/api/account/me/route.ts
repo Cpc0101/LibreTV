@@ -17,6 +17,7 @@ export async function GET(req: Request) {
     phone,
     memberUntil: membership?.memberUntil ?? null,
     memberActive: membership?.memberActive ?? false,
+    paid: membership?.paid ?? false,
     sku: LIBRETV_YEARLY_SKU,
     sync: {
       favorites: Array.isArray(sync.favorites) ? sync.favorites.length : 0,

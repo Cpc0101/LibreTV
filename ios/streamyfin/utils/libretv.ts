@@ -84,9 +84,48 @@ export async function readMembership(): Promise<{ memberActive: boolean }> {
     8000,
     null as Record<string, unknown> | null,
   );
-  const memberActive = body?.memberActive === true;
+  // 旧服务端会带 membershipEnabled，并且把 5 天试用当成已开通。那种响应不能播放。
+  const legacyTrial = typeof body?.membershipEnabled === "boolean";
+  const memberActive = !legacyTrial && (body?.paid === true || body?.memberActive === true);
   storage.set("libretvMember", memberActive ? "1" : "0");
   return { memberActive };
+}
+
+export async function startYearlyCheckout(): Promise<string> {
+  const token = storage.getString("libretvToken") || "";
+  const response = await fetch(`${LIBRETV_ORIGIN}/api/account/membership/checkout`, {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+    },
+    body: "{}",
+  });
+  const body = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+  if (!response.ok) throw new Error(String(body.error || "无法创建年费订单"));
+  const url = String(body.checkoutUrl || "");
+  if (!url.startsWith("https://")) throw new Error("收银台地址无效");
+  return url;
+}
+
+export async function confirmYearlyPayment(): Promise<boolean> {
+  const token = storage.getString("libretvToken") || "";
+  const response = await fetch(`${LIBRETV_ORIGIN}/api/account/membership/confirm`, {
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+    },
+    body: "{}",
+  });
+  const body = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+  if (!response.ok) throw new Error(String(body.error || "无法核对支付"));
+  const paid = body.paid === true || body.memberActive === true;
+  storage.set("libretvMember", paid ? "1" : "0");
+  if (!paid) throw new Error(String(body.error || "这笔年费还没有支付成功"));
+  return true;
 }
 
 export function posterUri(pic: string): string {
@@ -209,5 +248,31 @@ export function firstPlayableUrl(playUrl: string) {
   const group = playUrl.split("$$$")[0] || "";
   const first = group.split("#")[0] || "";
   const parts = first.split("$");
-  return parts.length >= 2 ? parts[1] : "";
+  return (parts.length >= 2 ? parts[1] : parts[0] || "").trim();
+}
+
+/** 采集站经常给播放页。应用内播放器只播 m3u8。 */
+export async function resolvePlaybackUrl(playUrl: string): Promise<string> {
+  const raw = firstPlayableUrl(playUrl);
+  if (!raw || !/^https?:\/\//i.test(raw)) return "";
+  if (/\.m3u8(\?|$)/i.test(raw)) return raw;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+  try {
+    const response = await fetch(raw, {
+      signal: controller.signal,
+      headers: { Accept: "text/html,application/vnd.apple.mpegurl,*/*", "User-Agent": "Mozilla/5.0" },
+    });
+    const type = response.headers.get("content-type") || "";
+    if (type.includes("mpegurl")) return raw;
+    const text = await response.text();
+    const match = text.match(/https?:\/\/[^'"\s<>]+\.m3u8[^'"\s<>]*/i);
+    if (match) return match[0];
+  } catch {
+    // 播放页打不开时再试 /index.m3u8
+  } finally {
+    clearTimeout(timer);
+  }
+  if (/\/play\/[^/]+$/i.test(raw)) return `${raw.replace(/\/$/, "")}/index.m3u8`;
+  return "";
 }

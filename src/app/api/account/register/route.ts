@@ -30,6 +30,7 @@ export async function POST(req: Request) {
     phone: result.phone,
     memberUntil: membership?.memberUntil ?? null,
     memberActive: membership?.memberActive ?? false,
+    paid: membership?.paid ?? false,
     sku: LIBRETV_YEARLY_SKU,
   });
 }

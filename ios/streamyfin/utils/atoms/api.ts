@@ -38,7 +38,7 @@ const initialUser = (() => {
     // a logout that left stale user JSON in storage), which causes
     // useProtectedRoute to keep us inside the (auth) group instead of
     // redirecting to /login.
-    const token = storage.getString("token");
+    const token = storage.getString("libretvToken");
     if (!token) return null;
     const userStr = storage.getString("user");
     if (userStr) {

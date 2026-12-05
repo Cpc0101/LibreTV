@@ -14,6 +14,10 @@ services:
     environment:
       # 必填：访问密码（在 .env 中设置，缺失时 compose 启动即报错提醒）
       - PASSWORD=${PASSWORD:?请在 .env 中设置 PASSWORD}
+      # 年费收银台。不配置时登录可用，购买接口返回未配置，未支付不能播放。
+      - PERPAY_URL=${PERPAY_URL:-https://pay.minocc.top}
+      - PERPAY_CLIENT_ID=${PERPAY_CLIENT_ID:-}
+      - PERPAY_API_SECRET=${PERPAY_API_SECRET:-}
       # 可选：会话/代理签名密钥（多实例部署建议显式设置：openssl rand -hex 32）
       # - PROXY_SECRET=your-secret
       # 可选：Cookie Secure 策略覆盖（true=强制开启 / false=强制关闭；不设置时按请求协议自动推导，HTTP 部署无需配置）
