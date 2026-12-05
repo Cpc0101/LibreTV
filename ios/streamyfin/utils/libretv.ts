@@ -2,6 +2,8 @@ export const LIBRETV_ORIGIN = "https://libretv.minocc.top";
 export const PERPAY_SKU_URL =
   "https://pay.minocc.top/api/public/v1/skus?origin=https://libretv.minocc.top";
 
+const SOURCE_TIMEOUT_MS = 20000;
+
 export type LibreSource = { key: string; name: string; url: string };
 export type LibreVideo = {
   id: string;
@@ -17,6 +19,22 @@ export function nationalMobile(raw: string) {
   if (digits.startsWith("0086")) digits = digits.slice(4);
   else if (digits.startsWith("86") && digits.length > 11) digits = digits.slice(2);
   return digits;
+}
+
+function withDeadline<T>(work: Promise<T>, ms: number, fallback: T): Promise<T> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(fallback), ms);
+    work.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      () => {
+        clearTimeout(timer);
+        resolve(fallback);
+      },
+    );
+  });
 }
 
 async function readJson(url: string, init?: RequestInit) {
@@ -64,7 +82,19 @@ export async function refreshSku() {
 }
 
 export async function fetchSources(): Promise<LibreSource[]> {
-  const body = await readJson(`${LIBRETV_ORIGIN}/api/status`);
+  const body = await new Promise<Record<string, unknown>>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("服务器没有在时限内响应")), 15000);
+    readJson(`${LIBRETV_ORIGIN}/api/status`).then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error: unknown) => {
+        clearTimeout(timer);
+        reject(error instanceof Error ? error : new Error("加载失败"));
+      },
+    );
+  });
   const rows = (body.defaultSources as { key?: string; name?: string; url?: string }[]) || [];
   return rows.flatMap((row, index) => {
     const name = row.name?.trim() || "";
@@ -74,33 +104,63 @@ export async function fetchSources(): Promise<LibreSource[]> {
   });
 }
 
-export async function latestFrom(source: LibreSource): Promise<LibreVideo[]> {
+function cmsUrl(source: LibreSource, query: string) {
+  return `${source.url}${source.url.includes("?") ? "&" : "?"}${query}`;
+}
+
+async function readCmsList(url: string): Promise<Record<string, unknown>[]> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 20000);
+  const timer = setTimeout(() => controller.abort(), SOURCE_TIMEOUT_MS);
   try {
-    const target = `${source.url}${source.url.includes("?") ? "&" : "?"}ac=detail&pg=1`;
-    const response = await fetch(target, { signal: controller.signal });
+    const response = await fetch(url, {
+      signal: controller.signal,
+      headers: { Accept: "application/json" },
+    });
     if (!response.ok) return [];
     const body = (await response.json()) as { list?: Record<string, unknown>[] };
-    return (body.list || []).slice(0, 12).flatMap((item) => {
-      const id = String(item.vod_id ?? "");
-      const name = String(item.vod_name ?? "");
-      const playUrl = String(item.vod_play_url ?? "");
-      if (!id || !name || !playUrl) return [];
-      return [{
-        id,
-        name,
-        pic: String(item.vod_pic ?? ""),
-        sourceKey: source.key,
-        sourceName: source.name,
-        playUrl,
-      }];
-    });
+    return Array.isArray(body.list) ? body.list : [];
   } catch {
     return [];
   } finally {
     clearTimeout(timer);
   }
+}
+
+function toVideos(source: LibreSource, rows: Record<string, unknown>[], limit: number): LibreVideo[] {
+  return rows.slice(0, limit).flatMap((item) => {
+    const id = String(item.vod_id ?? "");
+    const name = String(item.vod_name ?? "").trim();
+    const playUrl = String(item.vod_play_url ?? "");
+    if (!id || !name || !playUrl) return [];
+    return [{
+      id,
+      name,
+      pic: String(item.vod_pic ?? ""),
+      sourceKey: source.key,
+      sourceName: source.name,
+      playUrl,
+    }];
+  });
+}
+
+export async function latestFrom(source: LibreSource): Promise<LibreVideo[]> {
+  const rows = await withDeadline(readCmsList(cmsUrl(source, "ac=detail&pg=1")), SOURCE_TIMEOUT_MS, []);
+  return toVideos(source, rows, 12);
+}
+
+export function compactTitle(text: string) {
+  return text.replace(/\s+/g, "").toLowerCase();
+}
+
+export async function searchSource(source: LibreSource, keyword: string): Promise<LibreVideo[]> {
+  const needle = compactTitle(keyword.trim());
+  if (!needle) return [];
+  const rows = await withDeadline(
+    readCmsList(cmsUrl(source, `ac=detail&wd=${encodeURIComponent(keyword.trim())}`)),
+    SOURCE_TIMEOUT_MS,
+    [],
+  );
+  return toVideos(source, rows, 20).filter((video) => compactTitle(video.name).includes(needle));
 }
 
 export function firstPlayableUrl(playUrl: string) {
