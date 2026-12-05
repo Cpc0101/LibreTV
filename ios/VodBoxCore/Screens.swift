@@ -58,8 +58,8 @@ public struct PosterRow: View {
                 Rectangle().fill(Color(.tertiarySystemBackground))
                     .overlay(Image(systemName: "film").foregroundStyle(.secondary))
             }
-            .frame(width: 54, height: 76)
-            .clipShape(RoundedRectangle(cornerRadius: 7))
+            .frame(width: 72, height: 104)
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(item.name).font(.headline).lineLimit(2)
@@ -74,7 +74,43 @@ public struct PosterRow: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.vertical, 3)
+        .padding(.vertical, 4)
+    }
+}
+
+public struct PosterCard: View {
+    public let item: VODItem
+
+    public init(item: VODItem) { self.item = item }
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            AsyncImage(url: URL(string: item.pic)) { image in
+                image.resizable().aspectRatio(contentMode: .fill)
+            } placeholder: {
+                Rectangle().fill(Color(.tertiarySystemFill))
+                    .overlay(Image(systemName: "film").foregroundStyle(.secondary))
+            }
+            .frame(width: 122, height: 174)
+            .clipped()
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(Color.black.opacity(0.08))
+            }
+
+            Text(item.name)
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(.primary)
+                .lineLimit(2)
+                .multilineTextAlignment(.leading)
+                .frame(width: 122, height: 40, alignment: .topLeading)
+            Text(item.year.isEmpty ? item.remarks : item.year)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .frame(width: 122, alignment: .leading)
+        }
     }
 }
 
@@ -108,11 +144,12 @@ public struct DetailScreen: View {
                 episodeGrid
             }
             .padding(.horizontal, wide ? 24 : 16)
-            .padding(.top, 8)
+            .padding(.top, 12)
             .padding(.bottom, 28)
             .frame(maxWidth: wide ? 720 : .infinity, alignment: .leading)
             .frame(maxWidth: .infinity)
         }
+        .background(Color(.systemGroupedBackground))
         .scrollDismissesKeyboard(.interactively)
         .navigationTitle(item.name)
         .navigationBarTitleDisplayMode(.inline)
@@ -168,57 +205,62 @@ public struct DetailScreen: View {
     private var playerArea: some View {
         VStack(alignment: .leading, spacing: 8) {
             ZStack {
-                RoundedRectangle(cornerRadius: 12).fill(Color.black)
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(Color(.secondarySystemGroupedBackground))
                 if !account.isLoggedIn {
                     VStack(spacing: 12) {
-                        Image(systemName: "lock.fill").font(.system(size: 30)).foregroundStyle(.white.opacity(0.7))
-                        Text("登录后才能播放").font(.headline).foregroundStyle(.white)
+                        Image(systemName: "lock.fill").font(.system(size: 28)).foregroundStyle(.secondary)
+                        Text("登录后才能播放").font(.headline)
                         Button("去登录") { showLogin = true }
                             .buttonStyle(.borderedProminent)
                     }
                 } else if !account.memberActive {
                     VStack(spacing: 12) {
-                        Image(systemName: "lock.fill").font(.system(size: 30)).foregroundStyle(.white.opacity(0.7))
-                        Text("会员已到期").font(.headline).foregroundStyle(.white)
+                        Image(systemName: "lock.fill").font(.system(size: 28)).foregroundStyle(.secondary)
+                        Text("会员已到期").font(.headline)
                         Text("年费 \(account.yearlyPriceYuan) 元，\(account.yearlyDays) 天")
                             .font(.footnote)
-                            .foregroundStyle(.white.opacity(0.8))
+                            .foregroundStyle(.secondary)
                     }
                 } else if showFull {
-                    RoundedRectangle(cornerRadius: 12).fill(Color.black)
                     Text("正在全屏播放")
                         .font(.footnote)
-                        .foregroundStyle(.white.opacity(0.8))
+                        .foregroundStyle(.secondary)
                 } else if let ep = currentEpisode {
-                    PlayerView(url: ep.url, startAt: startAt, onProgress: saveProgress)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                    PlayerView(url: ep.url, startAt: startAt, onProgress: saveProgress, onFullscreen: { showFull = true })
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                         .id(ep.url)
                 } else {
                     ProgressView()
                 }
             }
             .aspectRatio(16.0 / 9.0, contentMode: .fit)
-
-            if account.isLoggedIn, account.memberActive, currentEpisode != nil {
-                Button { showFull = true } label: {
-                    Label("全屏播放", systemImage: "arrow.up.left.and.arrow.down.right")
-                        .frame(maxWidth: .infinity)
-                        .frame(minHeight: 44)
-                }
-                .buttonStyle(.bordered)
-            }
         }
     }
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(item.name).font(.title2).bold()
-            Text(item.subtitle).font(.subheadline).foregroundStyle(.secondary)
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) { sourceBadge; progressLabel }
-                VStack(alignment: .leading, spacing: 6) { sourceBadge; progressLabel }
+        HStack(alignment: .top, spacing: 14) {
+            AsyncImage(url: URL(string: item.pic)) { image in
+                image.resizable().aspectRatio(contentMode: .fill)
+            } placeholder: {
+                Rectangle().fill(Color(.tertiarySystemFill))
             }
+            .frame(width: 92, height: 132)
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+
+            VStack(alignment: .leading, spacing: 8) {
+                Text(item.name).font(.title3.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
+                Text(item.subtitle).font(.subheadline).foregroundStyle(.secondary)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) { sourceBadge; progressLabel }
+                    VStack(alignment: .leading, spacing: 6) { sourceBadge; progressLabel }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 
     private var sourceBadge: some View {
@@ -255,14 +297,16 @@ public struct DetailScreen: View {
                             .multilineTextAlignment(.center)
                             .frame(maxWidth: .infinity, minHeight: 44)
                             .padding(.horizontal, 6)
-                            .background(currentIndex == index ? Color.accentColor : Color(.secondarySystemBackground),
-                                        in: RoundedRectangle(cornerRadius: 8))
+                            .background(currentIndex == index ? Color.accentColor : Color(.tertiarySystemFill),
+                                        in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                             .foregroundStyle(currentIndex == index ? Color.white : Color.primary)
                     }
                     .buttonStyle(.plain)
                 }
             }
         }
+        .padding(14)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 }
 
@@ -285,58 +329,36 @@ public struct LoginScreen: View {
 
     public var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    Text(isRegister ? "注册一个账号" : "用手机号登录")
-                        .font(.title2.bold())
-                    Text("11 位手机号，密码至少 6 位。")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
+            Form {
+                Section {
                     TextField("11 位手机号", text: $phone)
                         .keyboardType(.numberPad)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
-                        .padding(12)
-                        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 10))
                     SecureField("密码，至少 6 位", text: $password)
                         .textContentType(isRegister ? .newPassword : .password)
                         .submitLabel(.go)
                         .onSubmit { submit() }
-                        .padding(12)
-                        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 10))
-                    if let error = account.lastError {
+                } footer: {
+                    Text("11 位手机号，密码至少 6 位。首次登录有 5 天会员。")
+                }
+                if let error = account.lastError {
+                    Section {
                         Text(error)
-                            .font(.footnote)
                             .foregroundStyle(.red)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                .padding(20)
-                .frame(maxWidth: 480)
-                .frame(maxWidth: .infinity)
-            }
-            .scrollDismissesKeyboard(.interactively)
-            .safeAreaInset(edge: .bottom) {
-                VStack(spacing: 10) {
-                    Button { submit() } label: {
-                        Text(isRegister ? "注册并登录" : "登录")
-                            .frame(maxWidth: .infinity, minHeight: 48)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(!canSubmit)
-                    Button {
+                Section {
+                    Button(isRegister ? "注册并登录" : "登录") { submit() }
+                        .disabled(!canSubmit)
+                    Button(isRegister ? "已有账户，去登录" : "没有账户，去注册") {
                         account.clearError()
                         isRegister.toggle()
-                    } label: {
-                        Text(isRegister ? "已有账户，去登录" : "没有账户，去注册")
-                            .frame(maxWidth: .infinity, minHeight: 44)
                     }
                 }
-                .padding(.horizontal, 20)
-                .padding(.top, 8)
-                .padding(.bottom, 8)
-                .background(.bar)
             }
+            .scrollDismissesKeyboard(.interactively)
             .navigationTitle(isRegister ? "注册" : "登录")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -395,7 +417,7 @@ public struct HistoryScreen: View {
                         for i in indexSet { history.remove(id: history.records[i].id) }
                     }
                 }
-                .listStyle(.plain)
+                .listStyle(.insetGrouped)
             }
         }
         .navigationTitle("观看历史")

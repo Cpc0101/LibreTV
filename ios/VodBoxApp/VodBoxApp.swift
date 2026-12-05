@@ -9,7 +9,7 @@ struct VodBoxApp: App {
     var body: some Scene {
         WindowGroup {
             RootTabView()
-                .preferredColorScheme(.dark)
+                .preferredColorScheme(.light)
         }
     }
 }
@@ -32,13 +32,13 @@ struct RootTabView: View {
             if configured {
                 TabView {
                     SearchTab()
-                        .tabItem { Label("搜索", systemImage: "magnifyingglass") }
+                        .tabItem { Label("首页", systemImage: "play.rectangle.on.rectangle") }
                     FollowingTab()
                         .tabItem { Label("关注", systemImage: "heart") }
                     MineTab()
-                        .tabItem { Label("我的", systemImage: "person.crop.circle") }
+                        .tabItem { Label("我的", systemImage: "person") }
                 }
-                .tint(.accentColor)
+                .tint(.blue)
                 .task {
                     await account.refresh()
                     await SourceStore.shared.refreshFromServer()
@@ -71,46 +71,25 @@ struct SearchTab: View {
                 if !account.isLoggedIn {
                     LoginGateView(title: "登录后开始搜索", subtitle: "搜索、播放、收藏都走你的 LibreTV 账号")
                 } else {
-                    VStack(spacing: 0) {
-                        searchBar
-                        Divider().opacity(0.3)
-                        content
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    }
+                    content
                 }
             }
-            .navigationTitle("影视盒")
-            .navigationBarTitleDisplayMode(.inline)
+            .background(Color(.systemGroupedBackground))
+            .navigationTitle("首页")
+            .navigationBarTitleDisplayMode(.large)
+            .searchable(text: $keyword, prompt: "搜片名")
+            .onSubmit(of: .search) { runSearch() }
+            .onChange(of: keyword) { value in
+                if value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    results = []
+                }
+            }
             .navigationDestination(for: VODItem.self) { DetailScreen(item: $0) }
             .navigationDestination(for: VodSource.self) { source in
                 SourceCatalogScreen(source: source)
             }
             .task { await loadRecommendIfNeeded() }
         }
-    }
-
-    private var searchBar: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-            TextField("搜片名，比如：黑暗荣耀", text: $keyword)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .submitLabel(.search)
-                .onSubmit { runSearch() }
-            if !keyword.isEmpty {
-                Button { keyword = ""; results = [] } label: {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
-                }
-                .frame(width: 32, height: 32)
-            }
-            Button("搜索") { runSearch() }
-                .buttonStyle(.borderedProminent)
-                .disabled(keyword.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || loading)
-        }
-        .padding(10)
-        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 10))
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
     }
 
     @ViewBuilder
@@ -125,7 +104,8 @@ struct SearchTab: View {
             List(results) { item in
                 NavigationLink(value: item) { PosterRow(item: item) }
             }
-            .listStyle(.plain)
+            .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
             .scrollDismissesKeyboard(.interactively)
         } else if !catalogs.isEmpty {
             ScrollView {
@@ -238,37 +218,27 @@ struct SourceRail: View {
     let catalog: SourceCatalog
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
+            VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline) {
                 Text(catalog.source.name)
-                    .font(.headline)
+                    .font(.title3.weight(.semibold))
                     .lineLimit(1)
                 Spacer(minLength: 8)
                 NavigationLink(value: catalog.source) {
-                    Text("更多").font(.subheadline)
+                    HStack(spacing: 2) {
+                        Text("更多")
+                        Image(systemName: "chevron.right")
+                            .font(.caption.weight(.semibold))
+                    }
+                    .font(.subheadline)
                 }
             }
             .padding(.horizontal, 16)
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 12) {
+                HStack(alignment: .top, spacing: 14) {
                     ForEach(catalog.items) { item in
                         NavigationLink(value: item) {
-                            VStack(alignment: .leading, spacing: 5) {
-                                AsyncImage(url: URL(string: item.pic)) { image in
-                                    image.resizable().aspectRatio(contentMode: .fill)
-                                } placeholder: {
-                                    Rectangle().fill(Color(.tertiarySystemBackground))
-                                }
-                                .frame(width: 104, height: 148)
-                                .clipped()
-                                .clipShape(RoundedRectangle(cornerRadius: 8))
-                                Text(item.name)
-                                    .font(.caption)
-                                    .foregroundStyle(.primary)
-                                    .lineLimit(2)
-                                    .multilineTextAlignment(.leading)
-                                    .frame(width: 104, height: 34, alignment: .topLeading)
-                            }
+                            PosterCard(item: item)
                         }
                         .buttonStyle(.plain)
                     }
@@ -292,12 +262,18 @@ struct SourceCatalogScreen: View {
             } else if items.isEmpty {
                 ContentUnavailableViewCompat(title: "没有片源", icon: "film", subtitle: "这一源暂时没有可播放的条目")
             } else {
-                List(items) { item in
-                    NavigationLink(value: item) { PosterRow(item: item) }
+                ScrollView {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 122), spacing: 14)], spacing: 18) {
+                        ForEach(items) { item in
+                            NavigationLink(value: item) { PosterCard(item: item) }
+                                .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(16)
                 }
-                .listStyle(.plain)
             }
         }
+        .background(Color(.systemGroupedBackground))
         .navigationTitle(source.name)
         .navigationBarTitleDisplayMode(.inline)
         .task {
@@ -333,7 +309,7 @@ struct FollowingTab: View {
                             for i in indexSet { favorites.remove(id: favorites.items[i].id) }
                         }
                     }
-                    .listStyle(.plain)
+                    .listStyle(.insetGrouped)
                 }
             }
             .navigationTitle("关注")
@@ -400,6 +376,7 @@ struct MineTab: View {
                     HStack { Text("版本"); Spacer(); Text("3.0").foregroundStyle(.secondary) }
                 }
             }
+            .listStyle(.insetGrouped)
             .navigationTitle("我的")
             .sheet(isPresented: $showLogin) { LoginScreen() }
         }

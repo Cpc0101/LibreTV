@@ -6,22 +6,26 @@ public struct PlayerView: UIViewControllerRepresentable {
     public let url: URL
     public var startAt: Double
     public var onProgress: ((Double, Double) -> Void)?
+    public var onFullscreen: (() -> Void)?
 
-    public init(url: URL, startAt: Double = 0, onProgress: ((Double, Double) -> Void)? = nil) {
+    public init(url: URL, startAt: Double = 0, onProgress: ((Double, Double) -> Void)? = nil, onFullscreen: (() -> Void)? = nil) {
         self.url = url
         self.startAt = startAt
         self.onProgress = onProgress
+        self.onFullscreen = onFullscreen
     }
 
     public func makeUIViewController(context: Context) -> VLCPlayerController {
         let controller = VLCPlayerController()
         controller.onProgress = onProgress
+        controller.onFullscreen = onFullscreen
         controller.play(url: url, startAt: startAt)
         return controller
     }
 
     public func updateUIViewController(_ controller: VLCPlayerController, context: Context) {
         controller.onProgress = onProgress
+        controller.onFullscreen = onFullscreen
         guard controller.currentURL != url else { return }
         controller.play(url: url, startAt: startAt)
     }
@@ -29,13 +33,19 @@ public struct PlayerView: UIViewControllerRepresentable {
 
 public final class VLCPlayerController: UIViewController, VLCMediaPlayerDelegate {
     public var onProgress: ((Double, Double) -> Void)?
+    public var onFullscreen: (() -> Void)? {
+        didSet { fullscreenButton.isHidden = onFullscreen == nil }
+    }
     public private(set) var currentURL: URL?
 
     private let player = VLCMediaPlayer()
     private let videoView = UIView()
+    private let gradientView = GradientBar()
     private let playButton = UIButton(type: .system)
+    private let fullscreenButton = UIButton(type: .system)
     private let slider = UISlider()
     private let timeLabel = UILabel()
+    private let durationLabel = UILabel()
     private var pendingStart: Double = 0
     private var didSeek = false
     private var scrubbing = false
@@ -49,14 +59,15 @@ public final class VLCPlayerController: UIViewController, VLCMediaPlayerDelegate
         videoView.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(videoView)
 
-        let bar = UIStackView(arrangedSubviews: [playButton, slider, timeLabel])
+        gradientView.translatesAutoresizingMaskIntoConstraints = false
+        gradientView.isUserInteractionEnabled = false
+        view.addSubview(gradientView)
+
+        let bar = UIStackView(arrangedSubviews: [playButton, timeLabel, slider, durationLabel, fullscreenButton])
         bar.axis = .horizontal
         bar.alignment = .center
         bar.spacing = 8
         bar.translatesAutoresizingMaskIntoConstraints = false
-        bar.isLayoutMarginsRelativeArrangement = true
-        bar.layoutMargins = UIEdgeInsets(top: 6, left: 10, bottom: 6, right: 10)
-        bar.backgroundColor = UIColor.black.withAlphaComponent(0.55)
         view.addSubview(bar)
 
         playButton.tintColor = .white
@@ -65,23 +76,37 @@ public final class VLCPlayerController: UIViewController, VLCMediaPlayerDelegate
         playButton.widthAnchor.constraint(equalToConstant: 44).isActive = true
         playButton.heightAnchor.constraint(equalToConstant: 44).isActive = true
 
+        fullscreenButton.tintColor = .white
+        fullscreenButton.setImage(UIImage(systemName: "arrow.up.left.and.arrow.down.right"), for: .normal)
+        fullscreenButton.addTarget(self, action: #selector(openFullscreen), for: .touchUpInside)
+        fullscreenButton.widthAnchor.constraint(equalToConstant: 44).isActive = true
+        fullscreenButton.heightAnchor.constraint(equalToConstant: 44).isActive = true
+        fullscreenButton.isHidden = onFullscreen == nil
+
         slider.minimumTrackTintColor = .white
+        slider.maximumTrackTintColor = UIColor.white.withAlphaComponent(0.35)
         slider.addTarget(self, action: #selector(scrubBegan), for: .touchDown)
         slider.addTarget(self, action: #selector(scrubEnded), for: [.touchUpInside, .touchUpOutside, .touchCancel])
 
-        timeLabel.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
-        timeLabel.textColor = .white
-        timeLabel.text = "00:00"
-        timeLabel.setContentHuggingPriority(.required, for: .horizontal)
+        for label in [timeLabel, durationLabel] {
+            label.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
+            label.textColor = .white
+            label.text = "00:00"
+            label.setContentHuggingPriority(.required, for: .horizontal)
+        }
 
         NSLayoutConstraint.activate([
             videoView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             videoView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             videoView.topAnchor.constraint(equalTo: view.topAnchor),
             videoView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-            bar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            bar.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            bar.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            gradientView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            gradientView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            gradientView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            gradientView.heightAnchor.constraint(equalToConstant: 72),
+            bar.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 8),
+            bar.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -8),
+            bar.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -4),
         ])
 
         player.delegate = self
@@ -124,11 +149,16 @@ public final class VLCPlayerController: UIViewController, VLCMediaPlayerDelegate
             slider.value = Float(min(max(current / duration, 0), 1))
         }
         timeLabel.text = Self.clock(current)
+        durationLabel.text = Self.clock(duration)
         let now = Date().timeIntervalSinceReferenceDate
         if now - lastProgressReport >= 5 {
             lastProgressReport = now
             onProgress?(current, duration)
         }
+    }
+
+    @objc private func openFullscreen() {
+        onFullscreen?()
     }
 
     @objc private func togglePlayback() {
@@ -155,6 +185,16 @@ public final class VLCPlayerController: UIViewController, VLCMediaPlayerDelegate
     private func stopPlayback() {
         if player.media != nil {
             player.stop()
+        }
+    }
+
+    private final class GradientBar: UIView {
+        override class var layerClass: AnyClass { CAGradientLayer.self }
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            guard let layer = layer as? CAGradientLayer else { return }
+            layer.colors = [UIColor.clear.cgColor, UIColor.black.withAlphaComponent(0.72).cgColor]
+            layer.locations = [0, 1]
         }
     }
 

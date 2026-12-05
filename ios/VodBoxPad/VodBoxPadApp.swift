@@ -13,7 +13,7 @@ struct VodBoxPadApp: App {
     var body: some Scene {
         WindowGroup {
             PadRootView()
-                .preferredColorScheme(.dark)
+                .preferredColorScheme(.light)
         }
     }
 }
@@ -237,7 +237,7 @@ struct RecommendDetail: View {
                 List(results) { item in
                     NavigationLink { DetailScreen(item: item) } label: { PosterRow(item: item) }
                 }
-                .listStyle(.plain)
+                .listStyle(.insetGrouped)
             }
         }
         .navigationTitle(recommend.title)
