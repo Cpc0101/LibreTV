@@ -1,0 +1,331 @@
+import { setJellyfinHeaders } from "@/test-utils/customHeaders";
+import { makeApi } from "@/test-utils/jellyfinApi";
+import { reportOrphanedReceiverStop } from "./reportOrphanedReceiverStop";
+
+jest.mock("@/utils/customHeaders", () =>
+  jest.requireActual("@/test-utils/customHeaders").customHeadersModule(),
+);
+
+// The real waits are 3 s and 15 s; the connection-loss path is about what is
+// compared between the two reads, not how long it waits. Kept above zero so a
+// wait sneaking into the stopped-casting path still shows as a delayed timer.
+jest.mock("@/constants/Cast", () => ({
+  ...jest.requireActual("@/constants/Cast"),
+  RECEIVER_STOP_GRACE_MS: 5,
+  RECEIVER_LIVENESS_WINDOW_MS: 5,
+}));
+
+const receiverSession = (overrides: Record<string, unknown> = {}) => ({
+  Id: "session-tv",
+  Client: "Chromecast",
+  UserId: "user-1",
+  DeviceName: "Living Room TV",
+  DeviceId: "TGl2aW5nIFJvb20gVFY=",
+  ApplicationVersion: "1.3.0",
+  NowPlayingItem: { Id: "item-festen" },
+  PlayState: { PositionTicks: 540_380_000, MediaSourceId: "source-1" },
+  LastPlaybackCheckIn: "2026-09-16T19:00:12.000Z",
+  ...overrides,
+});
+
+const phoneSession = {
+  Id: "session-phone",
+  Client: "Streamyfin",
+  UserId: "user-1",
+  DeviceName: "Android",
+  DeviceId: "phone-1",
+};
+
+let fetchMock: jest.SpiedFunction<typeof fetch>;
+
+beforeEach(() => {
+  // No proxy headers unless a test sets some.
+  setJellyfinHeaders();
+  fetchMock = jest
+    .spyOn(globalThis, "fetch")
+    .mockResolvedValue(new Response(null, { status: 204 }));
+});
+
+afterEach(() => {
+  jest.restoreAllMocks();
+});
+
+const ended = (
+  api: ReturnType<typeof makeApi>,
+  overrides: Partial<Parameters<typeof reportOrphanedReceiverStop>[0]> = {},
+) => ({
+  api,
+  userId: "user-1",
+  deviceName: "Living Room TV",
+  receiverClosed: true,
+  itemId: "item-festen",
+  playSessionId: "play-1",
+  ...overrides,
+});
+
+const sentRequest = () => {
+  const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+  return {
+    url,
+    headers: init.headers as Record<string, string>,
+    body: JSON.parse(init.body as string),
+  };
+};
+
+describe("reportOrphanedReceiverStop", () => {
+  test("reports the stop as the receiver once casting was stopped", async () => {
+    const api = makeApi();
+    api.mock.onGet(/\/Sessions/).reply(200, [phoneSession, receiverSession()]);
+
+    expect(await reportOrphanedReceiverStop(ended(api))).toBe(true);
+
+    const { url, headers, body } = sentRequest();
+    expect(url).toBe("https://jellyfin.example.com/Sessions/Playing/Stopped");
+    expect(headers.Authorization).toBe(
+      'MediaBrowser Client="Chromecast", Device="Living%20Room%20TV", DeviceId="TGl2aW5nIFJvb20gVFY%3D", Version="1.3.0", Token="SECRET_TOKEN"',
+    );
+    expect(body).toEqual({
+      ItemId: "item-festen",
+      MediaSourceId: "source-1",
+      PositionTicks: 540_380_000,
+      PlaySessionId: "play-1",
+    });
+  });
+
+  // Without it the server keeps the tuner's live stream open: its consumer count never went back down (Live TV,
+  // 15/11).
+  test("names the live stream the receiver played, so the server closes it", async () => {
+    const api = makeApi();
+    api.mock.onGet(/\/Sessions/).reply(200, [
+      receiverSession({
+        PlayState: {
+          PositionTicks: 120_000_000,
+          MediaSourceId: "source-live",
+          LiveStreamId: "live-stream-1",
+        },
+      }),
+    ]);
+
+    expect(await reportOrphanedReceiverStop(ended(api))).toBe(true);
+
+    expect(sentRequest().body).toEqual({
+      ItemId: "item-festen",
+      MediaSourceId: "source-live",
+      PositionTicks: 120_000_000,
+      LiveStreamId: "live-stream-1",
+      PlaySessionId: "play-1",
+    });
+  });
+
+  // Between two reports the server moves a playing session on by itself, a
+  // second every second. A Chromecast stalled at 8:46 was reported stopped
+  // 171 s further (Sintel, 15/11).
+  test("reports where the receiver last was, not where the server ran it on to", async () => {
+    const api = makeApi();
+    api.mock.onGet(/\/Sessions/).reply(200, [
+      receiverSession({
+        PlayState: { PositionTicks: 6_977_660_000, MediaSourceId: "source-1" },
+        LastPlaybackCheckIn: "2026-11-15T10:17:41.1340000Z",
+        LastActivityDate: "2026-11-15T10:20:32.1340000Z",
+      }),
+    ]);
+
+    expect(await reportOrphanedReceiverStop(ended(api))).toBe(true);
+
+    expect(sentRequest().body.PositionTicks).toBe(5_267_660_000);
+  });
+
+  test("keeps a paused receiver's position, which the server leaves alone", async () => {
+    const api = makeApi();
+    api.mock.onGet(/\/Sessions/).reply(200, [
+      receiverSession({
+        PlayState: {
+          PositionTicks: 3_000_000_000,
+          MediaSourceId: "source-1",
+          IsPaused: true,
+        },
+        LastPlaybackCheckIn: "2026-11-15T10:17:41.000Z",
+        LastActivityDate: "2026-11-15T10:20:32.000Z",
+      }),
+    ]);
+
+    expect(await reportOrphanedReceiverStop(ended(api))).toBe(true);
+
+    expect(sentRequest().body.PositionTicks).toBe(3_000_000_000);
+  });
+
+  test("never reports a position before the start", async () => {
+    const api = makeApi();
+    api.mock.onGet(/\/Sessions/).reply(200, [
+      receiverSession({
+        PlayState: { PositionTicks: 50_000_000, MediaSourceId: "source-1" },
+        LastPlaybackCheckIn: "2026-11-15T10:17:41.000Z",
+        LastActivityDate: "2026-11-15T10:20:32.000Z",
+      }),
+    ]);
+
+    expect(await reportOrphanedReceiverStop(ended(api))).toBe(true);
+
+    expect(sentRequest().body.PositionTicks).toBe(0);
+  });
+
+  test("does not wait on a timer once casting was stopped", async () => {
+    // Android does not fire delayed timers while the app is in the background,
+    // and stopping a cast is usually followed by leaving the app: a delayed
+    // timer on this path froze the report until the app was reopened.
+    const setTimeoutSpy = jest.spyOn(globalThis, "setTimeout");
+    const api = makeApi();
+    api.mock.onGet(/\/Sessions/).reply(200, [receiverSession()]);
+
+    await reportOrphanedReceiverStop(ended(api));
+
+    const delayed = setTimeoutSpy.mock.calls.filter(
+      ([, delay]) => typeof delay === "number" && delay > 0,
+    );
+    expect(delayed).toHaveLength(0);
+    expect(api.mock.history.get).toHaveLength(1);
+  });
+
+  test("looks for the receiver over the window the dashboard lists", async () => {
+    const api = makeApi();
+    api.mock.onGet(/\/Sessions/).reply(200, [receiverSession()]);
+
+    await reportOrphanedReceiverStop(ended(api));
+
+    expect(api.mock.history.get[0].url).toContain("activeWithinSeconds=960");
+  });
+
+  test("leaves a session alone when the receiver reported its own stop", async () => {
+    const api = makeApi();
+    api.mock
+      .onGet(/\/Sessions/)
+      .reply(200, [receiverSession({ NowPlayingItem: undefined })]);
+
+    expect(await reportOrphanedReceiverStop(ended(api))).toBe(false);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  test("only stops the session of this user on this TV", async () => {
+    const api = makeApi();
+    api.mock
+      .onGet(/\/Sessions/)
+      .reply(200, [
+        receiverSession({ UserId: "user-2" }),
+        receiverSession({ DeviceName: "Chambre" }),
+      ]);
+
+    expect(await reportOrphanedReceiverStop(ended(api))).toBe(false);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  test("leaves the receiver alone once it plays another item", async () => {
+    // Someone cast something else to the TV since: that playback is live.
+    const api = makeApi();
+    api.mock
+      .onGet(/\/Sessions/)
+      .reply(200, [receiverSession({ NowPlayingItem: { Id: "item-other" } })]);
+
+    expect(await reportOrphanedReceiverStop(ended(api))).toBe(false);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  test("forwards gateway headers but never their Authorization", async () => {
+    setJellyfinHeaders({
+      "CF-Access-Client-Id": "gateway",
+      authorization: "Basic x",
+    });
+    const api = makeApi();
+    api.mock.onGet(/\/Sessions/).reply(200, [receiverSession()]);
+
+    await reportOrphanedReceiverStop(ended(api));
+
+    const { headers } = sentRequest();
+    expect(headers["CF-Access-Client-Id"]).toBe("gateway");
+    expect(headers.authorization).toBeUndefined();
+    expect(headers.Authorization).toMatch(/^MediaBrowser Client="Chromecast"/);
+  });
+
+  test("after a connection loss, leaves a receiver that still checks in", async () => {
+    const api = makeApi();
+    api.mock
+      .onGet(/\/Sessions/)
+      .replyOnce(200, [receiverSession()])
+      .onGet(/\/Sessions/)
+      .replyOnce(200, [
+        receiverSession({ LastPlaybackCheckIn: "2026-09-16T19:00:17.000Z" }),
+      ]);
+
+    expect(
+      await reportOrphanedReceiverStop(ended(api, { receiverClosed: false })),
+    ).toBe(false);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  test("after a connection loss, stops a receiver that stopped checking in", async () => {
+    const api = makeApi();
+    api.mock.onGet(/\/Sessions/).reply(200, [receiverSession()]);
+
+    expect(
+      await reportOrphanedReceiverStop(ended(api, { receiverClosed: false })),
+    ).toBe(true);
+    expect(api.mock.history.get).toHaveLength(2);
+  });
+
+  test("after a connection loss, leaves a paused receiver alone", async () => {
+    // Paused, it stops reporting progress whether it is alive or not.
+    const api = makeApi();
+    api.mock.onGet(/\/Sessions/).reply(200, [
+      receiverSession({
+        PlayState: {
+          PositionTicks: 1,
+          MediaSourceId: "source-1",
+          IsPaused: true,
+        },
+      }),
+    ]);
+
+    expect(
+      await reportOrphanedReceiverStop(ended(api, { receiverClosed: false })),
+    ).toBe(false);
+    expect(api.mock.history.get).toHaveLength(1);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  test("after a connection loss, leaves a session without a check-in time alone", async () => {
+    const api = makeApi();
+    api.mock
+      .onGet(/\/Sessions/)
+      .reply(200, [receiverSession({ LastPlaybackCheckIn: undefined })]);
+
+    expect(
+      await reportOrphanedReceiverStop(ended(api, { receiverClosed: false })),
+    ).toBe(false);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  test("gives up after a connection loss once it is cancelled", async () => {
+    const controller = new AbortController();
+    const api = makeApi();
+    api.mock.onGet(/\/Sessions/).reply(() => {
+      // A new cast starts while the check waits for the receiver.
+      controller.abort();
+      return [200, [receiverSession()]];
+    });
+
+    expect(
+      await reportOrphanedReceiverStop(
+        ended(api, { receiverClosed: false, signal: controller.signal }),
+      ),
+    ).toBe(false);
+    expect(api.mock.history.get).toHaveLength(1);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  test("rejects when the server refuses the report", async () => {
+    fetchMock.mockResolvedValue(new Response(null, { status: 401 }));
+    const api = makeApi();
+    api.mock.onGet(/\/Sessions/).reply(200, [receiverSession()]);
+
+    await expect(reportOrphanedReceiverStop(ended(api))).rejects.toThrow("401");
+  });
+});
