@@ -95,7 +95,10 @@ export function posterUri(pic: string): string {
   try {
     const host = new URL(url).hostname.toLowerCase();
     if (host === "jinyingimage.com" || host.endsWith(".jinyingimage.com")) {
-      return `${LIBRETV_ORIGIN}/api/proxy?url=${encodeURIComponent(url)}`;
+      // 这个图床的证书链是新的 Let's Encrypt Root YE，手机不信任，封面会空白。
+      // images.weserv.nl 使用 Google 证书，并且能取回原图。
+      const bare = url.replace(/^https?:\/\//, "");
+      return `https://images.weserv.nl/?url=${encodeURIComponent(bare)}`;
     }
   } catch {
     return url;
