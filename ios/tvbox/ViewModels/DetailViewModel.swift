@@ -58,32 +58,64 @@ class DetailViewModel: ObservableObject {
     /// 解析令牌，防止异步结果回写到过期状态。
     private var qualityResolveToken = UUID()
     
-    /// 加载视频详情
+    /// 列表里已经带了播放地址就立刻能播。只在缺地址时再问这一条源，不问其他源。
     func loadDetail(video: Movie.Video) async {
-        guard let source = ApiConfig.shared.getSource(key: video.sourceKey)
-                ?? ApiConfig.shared.homeSourceBean else { return }
-        
+        let cached = applyCachedPlay(video)
+        if cached {
+            isLoading = false
+            errorMessage = nil
+            Task { await refreshDetail(video) }
+            return
+        }
         isLoading = true
         errorMessage = nil
-        
+        await refreshDetail(video)
+        isLoading = false
+    }
+
+    private func applyCachedPlay(_ video: Movie.Video) -> Bool {
+        let raw = video.playUrl.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !raw.isEmpty else { return false }
+        let from = video.playFrom.trimmingCharacters(in: .whitespacesAndNewlines)
+        let info = VodInfo.from(video: video, playFrom: from.isEmpty ? "播放" : from, playUrl: raw)
+        guard info.currentEpisode != nil else { return false }
+        vodInfo = info
+        selectedFlag = info.playFlag
+        selectedEpisodeIndex = info.playIndex
+        resumeSeconds = 0
+        realtimeProgressSeconds = 0
+        if let episode = info.currentEpisode {
+            playUrl = episode.url
+            isPlaying = LibreTVAccount.shared.canPlay
+        }
+        return true
+    }
+
+    private func refreshDetail(_ video: Movie.Video) async {
+        guard let source = ApiConfig.shared.getSource(key: video.sourceKey)
+                ?? (video.sourceKey.isEmpty ? ApiConfig.shared.homeSourceBean : nil) else {
+            if vodInfo == nil { errorMessage = "找不到这个播放源" }
+            return
+        }
         do {
-            if let info = try await sourceService.getDetail(sourceBean: source, vodId: video.id) {
-                self.vodInfo = info
-                self.selectedFlag = info.playFlag
-                self.selectedEpisodeIndex = info.playIndex
-                self.resumeSeconds = 0
-                self.realtimeProgressSeconds = 0
-                if let episode = info.currentEpisode {
-                    updateQualityOptions(for: episode.url, resetSelection: true)
-                } else {
-                    resetQualityState()
-                }
+            guard let info = try await sourceService.getDetail(sourceBean: source, vodId: video.id),
+                  info.currentEpisode != nil else { return }
+            let keepPlaying = isPlaying
+            let keepFlag = selectedFlag
+            let keepIndex = selectedEpisodeIndex
+            vodInfo = info
+            if keepPlaying, info.playFlags.contains(keepFlag) {
+                selectedFlag = keepFlag
+                vodInfo?.playFlag = keepFlag
+                selectedEpisodeIndex = keepIndex
+                vodInfo?.playIndex = keepIndex
+            } else if !keepPlaying {
+                selectedFlag = info.playFlag
+                selectedEpisodeIndex = info.playIndex
             }
         } catch {
-            errorMessage = error.localizedDescription
+            if vodInfo == nil { errorMessage = error.localizedDescription }
         }
-        
-        isLoading = false
     }
     
     /// 选择线路
@@ -126,11 +158,10 @@ class DetailViewModel: ObservableObject {
         realtimeProgressSeconds = 0
         
         if let episode = vodInfo?.currentEpisode {
-            // 仅当剧集 URL 变化时重置清晰度选择。
+            playUrl = episode.url
+            isPlaying = true
             let shouldResetQuality = qualityBaseEpisodeURL != episode.url
             updateQualityOptions(for: episode.url, resetSelection: shouldResetQuality)
-            playUrl = selectedPlayableURL(fallback: episode.url)
-            isPlaying = true
         }
     }
     
@@ -308,7 +339,7 @@ class DetailViewModel: ObservableObject {
     /// 尝试从 HLS 主播放列表解析多清晰度选项。
     private func resolveQualityOptions(for episodeURL: String) async -> [PlaybackQualityOption] {
         guard let url = URL(string: episodeURL), Self.looksLikeHLSURL(url) else { return [] }
-        guard let playlist = try? await network.getString(from: episodeURL) else { return [] }
+        guard let playlist = try? await network.getString(from: episodeURL, maxRetries: 0, timeout: 8) else { return [] }
         return Self.parseMasterPlaylist(playlist, masterURL: url)
     }
     

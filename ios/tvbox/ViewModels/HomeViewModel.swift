@@ -34,10 +34,12 @@ class HomeViewModel: ObservableObject {
         setupNetworkRestoredAutoRetry()
     }
     
-    /// 并行读取服务器下发的每一个播放源。先返回的先上屏，8 秒没响应的源跳过。
-    func loadSorts() async {
+    /// 并行读取服务器下发的每一个播放源。先返回的先上屏。
+    /// 下拉刷新失败时保留已经在屏上的海报。
+    func loadSorts(keepExisting: Bool = false) async {
         let sources = ApiConfig.shared.sourceBeanList.filter { $0.isSupportedInSwift && $0.isHttpApi }
         guard !sources.isEmpty else {
+            if keepExisting, !homeVideos.isEmpty { return }
             errorMessage = "服务器没有下发播放源"
             isLoading = false
             sorts = []
@@ -45,9 +47,13 @@ class HomeViewModel: ObservableObject {
             videosBySource = [:]
             return
         }
+        let previousMap = videosBySource
+        let previousHome = homeVideos
+        let previousSorts = sorts
+        let previousCategory = categoryVideos
+        let previousSelection = selectedSort
         isLoading = true
-        errorMessage = nil
-        videosBySource = [:]
+        if !keepExisting { errorMessage = nil }
         var arrived: [(SourceBean, [Movie.Video])] = []
         await withTaskGroup(of: (SourceBean, [Movie.Video])?.self) { group in
             for source in sources {
@@ -56,20 +62,48 @@ class HomeViewModel: ObservableObject {
             for await item in group {
                 guard let item else { continue }
                 arrived.append(item)
-                arrived.sort { left, right in
-                    (sources.firstIndex { $0.key == left.0.key } ?? 0)
-                        < (sources.firstIndex { $0.key == right.0.key } ?? 0)
-                }
-                publish(arrived)
+                publish(Self.ordered(arrived, sources: sources))
                 isLoading = false
             }
         }
         isLoading = false
-        lastLoadFailedDueToNetwork = videosBySource.isEmpty
-        if videosBySource.isEmpty {
-            errorMessage = "播放源没有在时限内响应"
-            sorts = []
-            homeVideos = []
+        if arrived.isEmpty {
+            lastLoadFailedDueToNetwork = true
+            if keepExisting, !previousHome.isEmpty {
+                videosBySource = previousMap
+                homeVideos = previousHome
+                sorts = previousSorts
+                categoryVideos = previousCategory
+                selectedSort = previousSelection
+                errorMessage = nil
+            } else {
+                errorMessage = "播放源没有在时限内响应"
+                sorts = []
+                homeVideos = []
+                videosBySource = [:]
+            }
+            return
+        }
+        if keepExisting {
+            let arrivedKeys = Set(arrived.map(\.0.key))
+            for source in sources where !arrivedKeys.contains(source.key) {
+                if let videos = previousMap[source.key], !videos.isEmpty {
+                    arrived.append((source, videos))
+                }
+            }
+        }
+        publish(Self.ordered(arrived, sources: sources))
+        errorMessage = nil
+        lastLoadFailedDueToNetwork = false
+    }
+
+    private static func ordered(
+        _ arrived: [(SourceBean, [Movie.Video])],
+        sources: [SourceBean]
+    ) -> [(SourceBean, [Movie.Video])] {
+        arrived.sorted { left, right in
+            (sources.firstIndex { $0.key == left.0.key } ?? 0)
+                < (sources.firstIndex { $0.key == right.0.key } ?? 0)
         }
     }
 
@@ -97,7 +131,7 @@ class HomeViewModel: ObservableObject {
         await withTaskGroup(of: [Movie.Video]?.self) { group in
             group.addTask { try? await SourceService.shared.latest(sourceBean: source) }
             group.addTask {
-                try? await Task.sleep(nanoseconds: 8_000_000_000)
+                try? await Task.sleep(nanoseconds: 20_000_000_000)
                 return nil
             }
             let first = await group.next() ?? nil
@@ -188,23 +222,6 @@ class HomeViewModel: ObservableObject {
     
     /// 刷新
     func refresh() async {
-        // 全量刷新时重置分页与错误态，再重新拉分类与当前分类内容。
-        currentPage = 1
-        hasMore = false
-        categoryVideos = []
-        errorMessage = nil
-        videosBySource = [:]
-        await loadSorts()
-        
-        guard let sort = selectedSort else { return }
-        if sort.id == "home" { return }
-        
-        if let matchedSort = sorts.first(where: { $0.id == sort.id }) {
-            selectedSort = matchedSort
-            await loadCategoryVideos(page: 1, sort: matchedSort)
-        } else if let firstCategory = sorts.first(where: { $0.id != "home" }) {
-            selectedSort = firstCategory
-            await loadCategoryVideos(page: 1, sort: firstCategory)
-        }
+        await loadSorts(keepExisting: true)
     }
 }

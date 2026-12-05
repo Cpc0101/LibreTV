@@ -69,7 +69,7 @@ class SourceService {
                 URLQueryItem(name: "pg", value: "1")
             ]
         )
-        let jsonStr = try await network.getString(from: url, maxRetries: 0, timeout: 8)
+        let jsonStr = try await network.getString(from: url, maxRetries: 0, timeout: 20)
         return try parseVideoList(jsonStr, sourceKey: sourceBean.key, type: sourceBean.type)
     }
     
@@ -296,7 +296,7 @@ class SourceService {
             )
         }
         
-        let jsonStr = try await network.getString(from: url)
+        let jsonStr = try await network.getString(from: url, maxRetries: 0, timeout: 12)
         return try parseDetail(jsonStr, sourceKey: sourceBean.key, type: sourceBean.type)
     }
     

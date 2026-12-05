@@ -41,8 +41,10 @@ struct Movie: Codable {
         var tid: String = ""
         /// 最后更新时间。
         var last: String = ""
-        /// 播放来源信息（部分接口会复用该字段）。
-        var dt: String = ""
+        /// 播放线路，来自列表接口的 vod_play_from。
+        var playFrom: String = ""
+        /// 播放地址，来自列表接口的 vod_play_url。点进详情时直接用，不再重查。
+        var playUrl: String = ""
         
         init(id: String = UUID().uuidString, name: String = "", pic: String = "",
              note: String = "", sourceKey: String = "") {
@@ -66,7 +68,8 @@ struct Movie: Codable {
             case des = "vod_content"
             case tid = "type_id"
             case last = "vod_time"
-            case dt = "vod_play_from"
+            case playFrom = "vod_play_from"
+            case playUrl = "vod_play_url"
             case sourceKey
         }
         
@@ -95,7 +98,8 @@ struct Movie: Codable {
                 return (try? container.decode(String.self, forKey: .tid)) ?? ""
             }()
             self.last = (try? container.decode(String.self, forKey: .last)) ?? ""
-            self.dt = (try? container.decode(String.self, forKey: .dt)) ?? ""
+            self.playFrom = (try? container.decode(String.self, forKey: .playFrom)) ?? ""
+            self.playUrl = (try? container.decode(String.self, forKey: .playUrl)) ?? ""
             self.sourceKey = (try? container.decode(String.self, forKey: .sourceKey)) ?? ""
         }
     }

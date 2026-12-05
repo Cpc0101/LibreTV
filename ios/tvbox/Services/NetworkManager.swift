@@ -44,8 +44,8 @@ class NetworkManager {
     /// 首页预览用。不开启 waitsForConnectivity，避免一个源把「加载中」拖住。
     private static let quickSession: URLSession = {
         let config = URLSessionConfiguration.ephemeral
-        config.timeoutIntervalForRequest = 8
-        config.timeoutIntervalForResource = 8
+        config.timeoutIntervalForRequest = 20
+        config.timeoutIntervalForResource = 25
         config.waitsForConnectivity = false
         return URLSession(configuration: config)
     }()
