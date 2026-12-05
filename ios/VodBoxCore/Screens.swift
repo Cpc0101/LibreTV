@@ -1,80 +1,4 @@
 import SwiftUI
-import AVKit
-
-// MARK: - 播放器
-
-public struct PlayerView: UIViewControllerRepresentable {
-    public let url: URL
-    public var startAt: Double
-    public var onProgress: ((Double, Double) -> Void)?
-
-    public init(url: URL, startAt: Double = 0, onProgress: ((Double, Double) -> Void)? = nil) {
-        self.url = url
-        self.startAt = startAt
-        self.onProgress = onProgress
-    }
-
-    public func makeCoordinator() -> Coordinator { Coordinator(onProgress: onProgress) }
-
-    public func makeUIViewController(context: Context) -> AVPlayerViewController {
-        let controller = AVPlayerViewController()
-        let player = AVPlayer(url: url)
-        controller.player = player
-        controller.showsPlaybackControls = true
-        controller.allowsPictureInPicturePlayback = false
-        controller.canStartPictureInPictureAutomaticallyFromInline = false
-        controller.videoGravity = .resizeAspect
-
-        if startAt > 1 {
-            player.seek(to: CMTime(seconds: startAt, preferredTimescale: 600))
-        }
-        context.coordinator.attach(to: player)
-        player.play()
-        return controller
-    }
-
-    public func updateUIViewController(_ controller: AVPlayerViewController, context: Context) {
-        guard let current = controller.player?.currentItem?.asset as? AVURLAsset else { return }
-        guard current.url != url else { return }
-        let player = controller.player
-        player?.replaceCurrentItem(with: AVPlayerItem(url: url))
-        if startAt > 1 {
-            player?.seek(to: CMTime(seconds: startAt, preferredTimescale: 600))
-        }
-        context.coordinator.attach(to: player)
-        player?.play()
-    }
-
-    public final class Coordinator {
-        private let onProgress: ((Double, Double) -> Void)?
-        private var timeObserver: Any?
-        private weak var player: AVPlayer?
-
-        init(onProgress: ((Double, Double) -> Void)?) {
-            self.onProgress = onProgress
-        }
-
-        func attach(to player: AVPlayer?) {
-            guard let player else { return }
-            if let old = timeObserver, let p = self.player {
-                p.removeTimeObserver(old)
-            }
-            self.player = player
-            timeObserver = player.addPeriodicTimeObserver(
-                forInterval: CMTime(seconds: 5, preferredTimescale: 600),
-                queue: .main
-            ) { [weak self] time in
-                guard let self, let item = player.currentItem else { return }
-                let duration = item.duration.seconds
-                self.onProgress?(time.seconds, duration.isFinite ? duration : 0)
-            }
-        }
-
-        deinit {
-            if let timeObserver, let player { player.removeTimeObserver(timeObserver) }
-        }
-    }
-}
 
 public struct FullScreenPlayer: View {
     public let episode: Episode
@@ -232,7 +156,8 @@ public struct DetailScreen: View {
     }
 
     private func saveProgress(_ time: Double, _ duration: Double) {
-        // 只在有实际进度时写入，避免切集时把进度清零
+        // 只在有实际进度时写入，避免切集时把进度清零。全屏接的是这一路的当前位置。
+        if time > 1 { startAt = time }
         let record = history.records.first(where: { $0.name == item.name })
         let merged = (time > 1 || duration > 1) ? time : (record?.progress ?? 0)
         history.record(item: item, episodeIndex: currentIndex,
