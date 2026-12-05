@@ -169,9 +169,6 @@ struct LiveView: View {
             Text("暂无直播源")
                 .font(.headline)
                 .foregroundColor(.gray)
-            Text("请在设置中配置包含直播源的接口")
-                .font(.subheadline)
-                .foregroundColor(.secondary)
         }
     }
     

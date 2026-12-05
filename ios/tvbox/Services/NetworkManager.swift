@@ -41,6 +41,14 @@ class NetworkManager {
     
     /// 内部会话对象，统一超时与连接上限配置。
     private let session: URLSession
+    /// 首页预览用。不开启 waitsForConnectivity，避免一个源把「加载中」拖住。
+    private static let quickSession: URLSession = {
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = 8
+        config.timeoutIntervalForResource = 8
+        config.waitsForConnectivity = false
+        return URLSession(configuration: config)
+    }()
     /// JSON 解码器。
     private let decoder = JSONDecoder()
     
@@ -58,7 +66,8 @@ class NetworkManager {
     func getString(
         from urlString: String,
         headers: [String: String]? = nil,
-        maxRetries: Int = NetworkManager.defaultMaxRetries
+        maxRetries: Int = NetworkManager.defaultMaxRetries,
+        timeout: TimeInterval? = nil
     ) async throws -> String {
         guard let url = URL(string: urlString.trimmingCharacters(in: .whitespacesAndNewlines)) else {
             throw NetworkError.invalidURL(urlString)
@@ -66,9 +75,16 @@ class NetworkManager {
         
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
+        if let timeout {
+            request.timeoutInterval = timeout
+        }
         headers?.forEach { request.setValue($1, forHTTPHeaderField: $0) }
         
-        let (data, httpResponse) = try await performRequest(request, maxRetries: maxRetries)
+        let (data, httpResponse) = try await performRequest(
+            request,
+            maxRetries: timeout == nil ? maxRetries : 0,
+            session: timeout == nil ? session : Self.quickSession
+        )
         
         guard let str = Self.decodeString(data: data, response: httpResponse) else {
             throw NetworkError.decodingError("文本解码失败")
@@ -109,8 +125,10 @@ class NetworkManager {
     /// 执行 HTTP 请求，遇到可重试错误时自动指数退避重试。
     private func performRequest(
         _ request: URLRequest,
-        maxRetries: Int
+        maxRetries: Int,
+        session: URLSession? = nil
     ) async throws -> (Data, HTTPURLResponse) {
+        let client = session ?? self.session
         var lastError: Error = NetworkError.invalidResponse
         let totalAttempts = max(1, maxRetries + 1)
         
@@ -118,7 +136,7 @@ class NetworkManager {
             do {
                 try Task.checkCancellation()
                 
-                let (data, response) = try await session.data(for: request)
+                let (data, response) = try await client.data(for: request)
                 
                 guard let httpResponse = response as? HTTPURLResponse else {
                     throw NetworkError.invalidResponse

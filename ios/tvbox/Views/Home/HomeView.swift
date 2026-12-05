@@ -3,6 +3,7 @@ import SwiftUI
 /// 首页 - 对应 Android 版 HomeActivity + UserFragment
 struct HomeView: View {
     @StateObject private var viewModel = HomeViewModel()
+    @ObservedObject private var apiConfig = ApiConfig.shared
     @EnvironmentObject var appState: AppState
     @State private var categoryScrollAnchorId: String?
     
@@ -47,14 +48,15 @@ struct HomeView: View {
         HStack(spacing: 12) {
             // 源切换按钮
             Menu {
-                ForEach(ApiConfig.shared.sourceBeanList.filter { $0.isSupportedInSwift }) { source in
+                ForEach(apiConfig.sourceBeanList.filter { $0.isSupportedInSwift }) { source in
                     Button {
-                        ApiConfig.shared.setHomeSource(source)
-                        Task { await viewModel.refresh() }
+                        if let sort = viewModel.sorts.first(where: { $0.id == source.key }) {
+                            viewModel.selectSort(sort)
+                        }
                     } label: {
                         HStack {
                             Text(source.name)
-                            if source.key == ApiConfig.shared.homeSourceBean?.key {
+                            if source.key == viewModel.selectedSort?.id {
                                 Image(systemName: "checkmark")
                             }
                         }
@@ -65,7 +67,7 @@ struct HomeView: View {
                     Image(systemName: "play.tv.fill")
                         .font(.system(size: 14))
                         .foregroundColor(.orange)
-                    Text(ApiConfig.shared.homeSourceBean?.name ?? "TVBox")
+                    Text(headerTitle)
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundColor(.white)
                         .lineLimit(1)
@@ -84,6 +86,12 @@ struct HomeView: View {
         .padding(.bottom, 4)
     }
     
+    private var headerTitle: String {
+        if let sort = viewModel.selectedSort, sort.id != "home" { return sort.name }
+        let count = apiConfig.sourceBeanList.filter { $0.isSupportedInSwift }.count
+        return count > 0 ? "全部片源 · \(count)" : "首页"
+    }
+
     // MARK: - 分类标签栏
     
     private var categoryTabBar: some View {

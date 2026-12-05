@@ -55,46 +55,22 @@ class SourceService {
             jsonStr = try await network.getString(from: url)
         }
         
-        var (sorts, homeVideos) = try parseSort(jsonStr, sourceBean: sourceBean)
-        
-        // 当大多数推荐视频的 vod_pic 为空时（ac=class 接口常见情况），
-        // 额外请求列表接口获取带完整海报的推荐视频
-        let picMissingCount = homeVideos.filter { $0.pic.trimmingCharacters(in: .whitespaces).isEmpty }.count
-        let needsFallback = homeVideos.isEmpty || picMissingCount > homeVideos.count / 2
-        
-        if needsFallback && (sourceBean.type == 1 || sourceBean.type == 4) {
-            let listUrl: String
-            if sourceBean.type == 4 {
-                // type=4 用 ac=detail 格式，与 getList 保持一致
-                let ext = Data("{}".utf8).base64EncodedString()
-                listUrl = try buildURL(
-                    base: api,
-                    queryItems: [
-                        URLQueryItem(name: "ac", value: "detail"),
-                        URLQueryItem(name: "filter", value: "true"),
-                        URLQueryItem(name: "pg", value: "1"),
-                        URLQueryItem(name: "ext", value: ext)
-                    ]
-                )
-            } else {
-                // type=1 用 ac=videolist 格式
-                listUrl = try buildURL(
-                    base: api,
-                    queryItems: [
-                        URLQueryItem(name: "ac", value: "videolist"),
-                        URLQueryItem(name: "pg", value: "1")
-                    ]
-                )
-            }
-            if let listStr = try? await network.getString(from: listUrl) {
-                let fallback = (try? parseVideoList(listStr, sourceKey: sourceBean.key, type: sourceBean.type)) ?? []
-                if !fallback.isEmpty {
-                    homeVideos = fallback
-                }
-            }
-        }
-        
+        let (sorts, homeVideos) = try parseSort(jsonStr, sourceBean: sourceBean)
         return (sorts, homeVideos)
+    }
+
+    /// 每个采集站的最新一页。8 秒到点就放弃，不重试。
+    func latest(sourceBean: SourceBean) async throws -> [Movie.Video] {
+        guard sourceBean.isHttpApi else { throw SourceError.invalidApiUrl(sourceBean.api) }
+        let url = try buildURL(
+            base: sourceBean.api,
+            queryItems: [
+                URLQueryItem(name: "ac", value: "detail"),
+                URLQueryItem(name: "pg", value: "1")
+            ]
+        )
+        let jsonStr = try await network.getString(from: url, maxRetries: 0, timeout: 8)
+        return try parseVideoList(jsonStr, sourceKey: sourceBean.key, type: sourceBean.type)
     }
     
     private func parseSort(_ jsonStr: String, sourceBean: SourceBean) throws -> (sorts: [MovieSort.SortData], homeVideos: [Movie.Video]) {

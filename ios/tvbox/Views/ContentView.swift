@@ -77,25 +77,17 @@ struct ContentView: View {
                 }
                 .tag(0)
             
-            LiveView(onExit: {
-                selectedTab = 0
-            })
-                .tabItem {
-                    Label("直播", systemImage: "tv.fill")
-                }
-                .tag(1)
-            
             SearchView()
                 .tabItem {
                     Label("搜索", systemImage: "magnifyingglass")
                 }
-                .tag(2)
+                .tag(1)
             
             ProfileView()
                 .tabItem {
                     Label("个人中心", systemImage: "person.fill")
                 }
-                .tag(3)
+                .tag(2)
         }
         .tint(.orange)
         .onChange(of: selectedTab) { _, _ in
@@ -106,8 +98,6 @@ struct ContentView: View {
             List(selection: $selectedTab) {
                 Label("首页", systemImage: "house.fill")
                     .tag(0)
-                Label("直播", systemImage: "tv.fill")
-                    .tag(1)
                 Label("搜索", systemImage: "magnifyingglass")
                     .tag(2)
                 Label("收藏", systemImage: "heart.fill")
@@ -122,7 +112,6 @@ struct ContentView: View {
         } detail: {
             switch selectedTab {
             case 0: HomeView()
-            case 1: LiveView()
             case 2: SearchView()
             case 3:
                 NavigationStack {

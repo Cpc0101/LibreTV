@@ -21,6 +21,8 @@ class HomeViewModel: ObservableObject {
     @Published var hasMore = true
     /// 错误提示文案。
     @Published var errorMessage: String?
+    /// 每个播放源已经拉到的最新条目。
+    private var videosBySource: [String: [Movie.Video]] = [:]
     
     /// 源数据访问服务。
     private let sourceService = SourceService.shared
@@ -32,32 +34,77 @@ class HomeViewModel: ObservableObject {
         setupNetworkRestoredAutoRetry()
     }
     
-    /// 加载分类列表
+    /// 并行读取服务器下发的每一个播放源。先返回的先上屏，8 秒没响应的源跳过。
     func loadSorts() async {
-        guard let source = ApiConfig.shared.homeSourceBean else { return }
+        let sources = ApiConfig.shared.sourceBeanList.filter { $0.isSupportedInSwift && $0.isHttpApi }
+        guard !sources.isEmpty else {
+            errorMessage = "服务器没有下发播放源"
+            isLoading = false
+            sorts = []
+            homeVideos = []
+            videosBySource = [:]
+            return
+        }
         isLoading = true
         errorMessage = nil
-        
-        do {
-            let result = try await sourceService.getSort(sourceBean: source)
-            
-            // 插入本地"推荐"分类，保持 UI 与 Android 版本习惯一致。
-            var allSorts = [MovieSort.SortData.home()]
-            allSorts.append(contentsOf: result.sorts)
-            
-            self.sorts = allSorts
-            self.homeVideos = result.homeVideos
-            lastLoadFailedDueToNetwork = false
-            
-            if selectedSort == nil {
-                selectedSort = allSorts.first
+        videosBySource = [:]
+        var arrived: [(SourceBean, [Movie.Video])] = []
+        await withTaskGroup(of: (SourceBean, [Movie.Video])?.self) { group in
+            for source in sources {
+                group.addTask { await Self.preview(source) }
             }
-        } catch {
-            errorMessage = error.localizedDescription
-            lastLoadFailedDueToNetwork = error.isNetworkConnectionError
+            for await item in group {
+                guard let item else { continue }
+                arrived.append(item)
+                arrived.sort { left, right in
+                    (sources.firstIndex { $0.key == left.0.key } ?? 0)
+                        < (sources.firstIndex { $0.key == right.0.key } ?? 0)
+                }
+                publish(arrived)
+                isLoading = false
+            }
         }
-        
         isLoading = false
+        lastLoadFailedDueToNetwork = videosBySource.isEmpty
+        if videosBySource.isEmpty {
+            errorMessage = "播放源没有在时限内响应"
+            sorts = []
+            homeVideos = []
+        }
+    }
+
+    private func publish(_ arrived: [(SourceBean, [Movie.Video])]) {
+        var map: [String: [Movie.Video]] = [:]
+        var tabs = [MovieSort.SortData.home()]
+        var home: [Movie.Video] = []
+        for (source, videos) in arrived {
+            map[source.key] = videos
+            tabs.append(MovieSort.SortData(id: source.key, name: source.name))
+            home.append(contentsOf: videos.prefix(4))
+        }
+        videosBySource = map
+        sorts = tabs
+        homeVideos = home
+        if selectedSort == nil || sorts.contains(where: { $0.id == selectedSort?.id }) == false {
+            selectedSort = tabs.first
+        }
+        if selectedSort?.id != "home", let cached = videosBySource[selectedSort?.id ?? ""] {
+            categoryVideos = cached
+        }
+    }
+
+    private static func preview(_ source: SourceBean) async -> (SourceBean, [Movie.Video])? {
+        await withTaskGroup(of: [Movie.Video]?.self) { group in
+            group.addTask { try? await SourceService.shared.latest(sourceBean: source) }
+            group.addTask {
+                try? await Task.sleep(nanoseconds: 8_000_000_000)
+                return nil
+            }
+            let first = await group.next() ?? nil
+            group.cancelAll()
+            guard let videos = first, !videos.isEmpty else { return nil }
+            return (source, Array(videos.prefix(20)))
+        }
     }
     
     /// 网络恢复时，若上次因网络错误导致首页为空，自动重新加载。
@@ -84,10 +131,11 @@ class HomeViewModel: ObservableObject {
         
         if sort.id == "home" {
             return
-        } else {
-            Task {
-                await loadCategoryVideos(page: 1, sort: sort)
-            }
+        }
+        if let cached = videosBySource[sort.id] {
+            categoryVideos = cached
+            hasMore = false
+            return
         }
     }
     
@@ -142,9 +190,10 @@ class HomeViewModel: ObservableObject {
     func refresh() async {
         // 全量刷新时重置分页与错误态，再重新拉分类与当前分类内容。
         currentPage = 1
-        hasMore = true
+        hasMore = false
         categoryVideos = []
         errorMessage = nil
+        videosBySource = [:]
         await loadSorts()
         
         guard let sort = selectedSort else { return }
