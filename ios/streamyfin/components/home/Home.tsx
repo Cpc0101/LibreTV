@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { RefreshControl, ScrollView, View } from "react-native";
 import { Text } from "@/components/common/Text";
 import { Purchase } from "@/components/home/Purchase";
@@ -27,27 +27,72 @@ function insertRail(current: Rail[], rail: Rail, order: LibreSource[]) {
   return next;
 }
 
+function SourceRow({
+  rail,
+  onOpen,
+  onVisible,
+}: {
+  rail: Rail;
+  onOpen: (video: LibreVideo) => void;
+  onVisible: () => void;
+}) {
+  const [posters, setPosters] = useState(0);
+  const announced = useRef(false);
+  const onVisibleRef = useRef(onVisible);
+  onVisibleRef.current = onVisible;
+  const mark = useCallback(() => {
+    setPosters((count) => count + 1);
+    if (!announced.current) {
+      announced.current = true;
+      onVisibleRef.current();
+    }
+  }, []);
+  const open = posters > 0;
+  return (
+    <View style={{ marginBottom: open ? 22 : 0, height: open ? undefined : 0, overflow: "hidden" }} pointerEvents={open ? "auto" : "none"}>
+      {open ? (
+        <Text style={{ color: "white", fontSize: 18, fontWeight: "600", marginHorizontal: 16, marginBottom: 8 }}>
+          {rail.source.name}
+        </Text>
+      ) : null}
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 16 }}>
+        {rail.videos.slice(0, 8).map((video) => (
+          <Poster
+            key={`${video.sourceKey}-${video.id}`}
+            video={video}
+            onPress={() => onOpen(video)}
+            onReady={mark}
+          />
+        ))}
+      </ScrollView>
+    </View>
+  );
+}
+
 export function Home() {
   const router = useRouter();
   const [rails, setRails] = useState<Rail[]>([]);
   const [status, setStatus] = useState("正在读取播放源");
-  const [pulling, setPulling] = useState(false);
   const [error, setError] = useState("");
   const [buying, setBuying] = useState(false);
+  const [visibleRails, setVisibleRails] = useState(0);
+  const generation = useRef(0);
+  const noteRail = useCallback(() => setVisibleRails((count) => count + 1), []);
 
   const load = useCallback((keep: boolean) => {
+    const gen = ++generation.current;
     if (!keep) setError("");
     void (async () => {
       let sources: LibreSource[] = [];
       try {
         sources = await fetchSources();
       } catch (e) {
+        if (gen !== generation.current) return;
         if (!keep) setError(e instanceof Error ? e.message : "加载失败");
         setStatus(keep ? "" : "没有可显示的片源");
-        setPulling(false);
         return;
       }
-      setPulling(false);
+      if (gen !== generation.current) return;
       if (!sources.length) {
         if (!keep) setError("服务器没有下发播放源");
         setStatus("没有可显示的片源");
@@ -56,16 +101,13 @@ export function Home() {
       const tally = { pending: sources.length, shown: 0 };
       for (const source of sources) {
         void latestFrom(source).then((videos) => {
+          if (gen !== generation.current) return;
           const ready = videos.filter((video) => video.pic.trim());
           tally.pending -= 1;
           if (ready.length) {
             tally.shown += 1;
             setError("");
-            setRails((current) => {
-              const next = insertRail(current, { source, videos: ready }, sources);
-              setStatus(`全部片源 · ${next.length}`);
-              return next;
-            });
+            setRails((current) => insertRail(current, { source, videos: ready }, sources));
           } else if (tally.pending === 0 && tally.shown === 0 && !keep) {
             setError("播放源没有在时限内响应");
             setStatus("没有可显示的片源");
@@ -106,13 +148,7 @@ export function Home() {
     <ScrollView
       style={{ flex: 1 }}
       refreshControl={
-        <RefreshControl
-          refreshing={pulling}
-          onRefresh={() => {
-            setPulling(true);
-            load(true);
-          }}
-        />
+        <RefreshControl refreshing={false} onRefresh={() => load(true)} />
       }
       contentContainerStyle={{ paddingTop: 64, paddingBottom: 40 }}
     >
@@ -120,22 +156,13 @@ export function Home() {
         首页
       </Text>
       <Text style={{ color: "#aaa", marginHorizontal: 16, marginBottom: 16 }}>
-        {rails.length ? `全部片源 · ${rails.length}` : status}
+        {visibleRails ? `全部片源 · ${visibleRails}` : status}
       </Text>
       {error ? (
         <Text style={{ color: "#f66", marginHorizontal: 16, marginBottom: 8 }}>{error}</Text>
       ) : null}
       {rails.map((rail) => (
-        <View key={rail.source.key} style={{ marginBottom: 22 }}>
-          <Text style={{ color: "white", fontSize: 18, fontWeight: "600", marginHorizontal: 16, marginBottom: 8 }}>
-            {rail.source.name}
-          </Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 16 }}>
-            {rail.videos.slice(0, 8).map((video) => (
-              <Poster key={`${video.sourceKey}-${video.id}`} video={video} onPress={() => open(video)} />
-            ))}
-          </ScrollView>
-        </View>
+        <SourceRow key={rail.source.key} rail={rail} onOpen={open} onVisible={noteRail} />
       ))}
     </ScrollView>
     {buying ? <Purchase onClose={() => setBuying(false)} onPaid={() => setBuying(false)} /> : null}

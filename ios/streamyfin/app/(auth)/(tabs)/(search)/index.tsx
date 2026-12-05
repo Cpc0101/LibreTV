@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Pressable, ScrollView, TextInput, View } from "react-native";
 import { Text } from "@/components/common/Text";
 import { Purchase } from "@/components/home/Purchase";
@@ -22,10 +22,12 @@ export default function SearchPage() {
   const [notice, setNotice] = useState("输入片名，向服务器片源查询");
   const [queried, setQueried] = useState("");
   const [buying, setBuying] = useState(false);
+  const generation = useRef(0);
 
   const search = async () => {
     const text = keyword.trim();
     if (!text) return;
+    const gen = ++generation.current;
     setBusy(true);
     setQueried(text);
     setResults([]);
@@ -34,10 +36,12 @@ export default function SearchPage() {
     try {
       sources = await fetchSources();
     } catch (e) {
+      if (gen !== generation.current) return;
       setNotice(e instanceof Error ? e.message : "加载失败");
       setBusy(false);
       return;
     }
+    if (gen !== generation.current) return;
     if (!sources.length) {
       setNotice("服务器没有下发播放源");
       setBusy(false);
@@ -47,7 +51,7 @@ export default function SearchPage() {
     await Promise.all(
       sources.map(async (source) => {
         const videos = await searchSource(source, text);
-        if (!videos.length) return;
+        if (gen !== generation.current || !videos.length) return;
         count += videos.length;
         setBusy(false);
         setNotice(`服务器片源返回 ${count} 条`);
@@ -61,6 +65,7 @@ export default function SearchPage() {
         });
       }),
     );
+    if (gen !== generation.current) return;
     setNotice(count ? `服务器片源返回 ${count} 条` : `播放源里没有找到「${text}」`);
     setBusy(false);
   };
