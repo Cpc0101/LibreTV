@@ -95,11 +95,8 @@ public final class SourceStore: ObservableObject {
                 return
             }
 
-            let previous = Dictionary(uniqueKeysWithValues: sources.map { ($0.api, $0.enabled) })
             let mapped = parsed.map { item in
-                VodSource(name: item.name,
-                          api: item.url,
-                          enabled: previous[item.url] ?? true)
+                VodSource(name: item.name, api: item.url, enabled: true)
             }
 
             await MainActor.run {

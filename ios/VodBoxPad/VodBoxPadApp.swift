@@ -22,8 +22,6 @@ enum PadRoute: Hashable {
     case vod(VODItem)
     case recommend(RecommendItem)
     case history
-    case sources
-    case server
     case account
 }
 
@@ -54,7 +52,11 @@ struct PadRootView: View {
                     await loadRecommendIfNeeded()
                 }
             } else {
-                ServerSetupView { configured = true }
+                ContentUnavailableViewCompat(
+                    title: "没有服务端地址",
+                    icon: "server.rack",
+                    subtitle: "安装包未写入 ServerBaseURL"
+                )
             }
         }
     }
@@ -111,9 +113,6 @@ struct PadRootView: View {
                     Section("我的") {
                         Label("账户", systemImage: "person.crop.circle").tag(PadRoute.account)
                         Label("观看历史", systemImage: "clock.arrow.circlepath").tag(PadRoute.history)
-                        Label("播放源", systemImage: "antenna.radiowaves.left.and.radiowaves.right")
-                            .tag(PadRoute.sources)
-                        Label("服务器", systemImage: "server.rack").tag(PadRoute.server)
                     }
                 }
             }
@@ -130,10 +129,6 @@ struct PadRootView: View {
             NavigationStack { RecommendDetail(recommend: item) }
         case .history:
             NavigationStack { HistoryScreen() }
-        case .sources:
-            NavigationStack { SourceSettingsScreen() }
-        case .server:
-            NavigationStack { ServerSettingsScreen() }
         case .account:
             NavigationStack { AccountPane() }
         case nil:
@@ -282,8 +277,6 @@ struct AccountPane: View {
             Section("统计") {
                 HStack { Text("观看历史"); Spacer(); Text("\(history.records.count) 条").foregroundStyle(.secondary) }
                 HStack { Text("关注"); Spacer(); Text("\(favorites.items.count) 部").foregroundStyle(.secondary) }
-                HStack { Text("播放源"); Spacer(); Text("\(SourceStore.shared.sources.count) 个").foregroundStyle(.secondary) }
-                HStack { Text("服务器"); Spacer(); Text(ServerConfig.baseURL).font(.caption2).foregroundStyle(.secondary) }
                 HStack { Text("版本"); Spacer(); Text("3.0").foregroundStyle(.secondary) }
             }
         }

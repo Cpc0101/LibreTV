@@ -5,8 +5,8 @@ import Foundation
 public enum ServerConfig {
     private static let key = "server.baseURL"
 
-    /// 服务端地址来自构建期注入的 Info.plist（$(SERVER_BASE_URL)），
-    /// 源码里不硬编码；用户仍可在「我的 → 服务器」里覆盖。
+    /// 服务端地址只来自构建期注入的 Info.plist（$(SERVER_BASE_URL)）。
+    /// 客户端不提供修改入口。
     public static var buildTimeURL: String {
         (Bundle.main.object(forInfoDictionaryKey: "ServerBaseURL") as? String)?
             .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -18,21 +18,11 @@ public enum ServerConfig {
 
     public static var baseURL: String {
         get {
-            let override = UserDefaults.standard.string(forKey: key) ?? ""
-            return override.isEmpty ? buildTimeURL : override
+            UserDefaults.standard.removeObject(forKey: key)
+            return buildTimeURL
         }
         set {
-            var trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard let comps = URLComponents(string: trimmed), comps.scheme != nil, comps.host != nil else {
-                UserDefaults.standard.removeObject(forKey: key)
-                return
-            }
-            while trimmed.hasSuffix("/") { trimmed.removeLast() }
-            if trimmed == buildTimeURL {
-                UserDefaults.standard.removeObject(forKey: key)
-            } else {
-                UserDefaults.standard.set(trimmed, forKey: key)
-            }
+            UserDefaults.standard.removeObject(forKey: key)
         }
     }
 
@@ -132,7 +122,7 @@ public final class AccountStore: ObservableObject {
         await MainActor.run { busy = true; lastError = nil }
         defer { Task { @MainActor in busy = false } }
 
-        let digits = rawPhone.filter { $0.isNumber }
+        let digits = Self.nationalMobile(rawPhone)
         guard digits.count == 11, digits.hasPrefix("1") else {
             await MainActor.run { lastError = "手机号格式不对，需要 11 位数字" }
             return false
@@ -191,6 +181,17 @@ public final class AccountStore: ObservableObject {
     }
 
     public func clearError() { lastError = nil }
+
+    /// 通讯录和键盘会带上 +86 / 0086 / 空格。登录接口只要国内 11 位。
+    static func nationalMobile(_ raw: String) -> String {
+        var digits = raw.filter(\.isNumber)
+        if digits.hasPrefix("0086") {
+            digits.removeFirst(4)
+        } else if digits.hasPrefix("86"), digits.count > 11 {
+            digits.removeFirst(2)
+        }
+        return digits
+    }
 
     public var maskedPhone: String {
         guard let phone, phone.count == 11 else { return "" }

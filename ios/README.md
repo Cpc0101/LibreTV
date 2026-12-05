@@ -24,7 +24,7 @@
 - **关注**：详情页 ♥ 收藏
 - **云同步**：收藏与历史登录后自动与服务端双向合并（按 `updatedAt` / `addedAt` 取新），变更后 1.5 秒防抖推送
 - **首页推荐**：豆瓣周榜 / 百度热播剧，点封面直接搜片源
-- **播放源**：增删改、开关、恢复默认
+- **播放源**：只使用服务端 `DEFAULT_SOURCES`，客户端不能增删改
 
 ## 与 LibreTV 服务端的接口
 
@@ -68,7 +68,7 @@ xcodebuild -project VodBox.xcodeproj -scheme VodBoxPad -configuration Release -s
 
 ## 服务器地址
 
-默认 `http://192.168.190.84:8080`（开发机）。在 App 内 **我的 → 服务器地址** 改成自己的部署地址，登录页也留了入口。
+地址写在 `Config.xcconfig` 的 `SERVER_BASE_URL`，当前是 `https://libretv.minocc.top`。App 里没有修改入口。
 
 ## 数据存放
 
@@ -81,6 +81,6 @@ xcodebuild -project VodBox.xcodeproj -scheme VodBoxPad -configuration Release -s
 
 ## 已知限制
 
-- 采集站随时可能失效，失效后在「我的 → 播放源」里关掉或删除
+- 采集站随时可能失效，更换要改服务端 `DEFAULT_SOURCES`
 - 只支持提供 m3u8 直链的源，返回 `share` 页面的源会被过滤
 - iOS 侧签名为开发描述文件，到期需重新签名

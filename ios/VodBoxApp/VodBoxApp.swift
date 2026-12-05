@@ -44,7 +44,11 @@ struct RootTabView: View {
                     await SourceStore.shared.refreshFromServer()
                 }
             } else {
-                ServerSetupView { configured = true }
+                ContentUnavailableViewCompat(
+                    title: "没有服务端地址",
+                    icon: "server.rack",
+                    subtitle: "安装包未写入 ServerBaseURL"
+                )
             }
         }
     }
@@ -245,15 +249,6 @@ struct MineTab: View {
                     NavigationLink { FollowingTab() } label: {
                         Label("关注（\(favorites.items.count)）", systemImage: "heart")
                     }
-                    NavigationLink { SourceSettingsScreen() } label: {
-                        Label("播放源", systemImage: "antenna.radiowaves.left.and.radiowaves.right")
-                    }
-                }
-
-                Section("服务") {
-                    NavigationLink { ServerSettingsScreen() } label: {
-                        Label("服务器地址", systemImage: "server.rack")
-                    }
                     Button("立即同步") {
                         Task {
                             await SyncService.shared.pull()
@@ -264,11 +259,6 @@ struct MineTab: View {
 
                 Section("关于") {
                     HStack { Text("版本"); Spacer(); Text("3.0").foregroundStyle(.secondary) }
-                    HStack {
-                        Text("片源")
-                        Spacer()
-                        Text("\(SourceStore.shared.sources.count) 个采集站").foregroundStyle(.secondary)
-                    }
                 }
             }
             .navigationTitle("我的")

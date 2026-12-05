@@ -309,78 +309,74 @@ public struct LoginScreen: View {
     @State private var phone = ""
     @State private var password = ""
     @State private var isRegister = false
-    @State private var serverURL = ServerConfig.baseURL
-    @State private var showServer = false
 
     public init() {}
+
+    private var canSubmit: Bool {
+        let digits = AccountStore.nationalMobile(phone)
+        return digits.count == 11 && digits.hasPrefix("1") && password.count >= 6 && !account.busy
+    }
 
     public var body: some View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("手机号", text: $phone)
+                    TextField("11 位手机号", text: $phone)
                         .keyboardType(.numberPad)
-                        .textContentType(.telephoneNumber)
-                    SecureField("密码（至少 6 位）", text: $password)
-                        .textContentType(.password)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                    SecureField("密码，至少 6 位", text: $password)
+                        .textContentType(isRegister ? .newPassword : .password)
+                        .submitLabel(.go)
+                        .onSubmit { submit() }
                 } header: {
                     Text(isRegister ? "注册新账户" : "手机号登录")
                 } footer: {
                     if let error = account.lastError {
                         Text(error).foregroundStyle(.red)
                     } else {
-                        Text("密码由服务器校验，令牌保存在本机 Keychain。")
+                        Text("手机号 11 位，密码至少 6 位。账号只保存在服务器。")
                     }
                 }
 
                 Section {
-                    if account.busy {
-                        HStack { Spacer(); ProgressView(); Spacer() }
-                    } else {
-                        Button(isRegister ? "注册并登录" : "登录") {
-                            let register = isRegister
-                            Task {
-                                let ok = register
-                                ? await account.register(phone: phone, password: password)
-                                : await account.login(phone: phone, password: password)
-                                if ok { dismiss() }
-                            }
-                        }
-                        .frame(maxWidth: .infinity)
-
-                        Button(isRegister ? "已有账户，去登录" : "没有账户，去注册") {
-                            account.clearError()
-                            isRegister.toggle()
-                        }
-                        .frame(maxWidth: .infinity)
+                    Button(isRegister ? "已有账户，去登录" : "没有账户，去注册") {
+                        account.clearError()
+                        isRegister.toggle()
                     }
-                }
-
-                Section {
-                    DisclosureGroup("服务器地址", isExpanded: $showServer) {
-                        TextField("http://example.com", text: $serverURL)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                            .keyboardType(.URL)
-                        Button("保存地址") {
-                            ServerConfig.baseURL = serverURL
-                            account.clearError()
-                        }
-                    }
-                } footer: {
-                    Text(ServerConfig.baseURL.isEmpty ? "尚未设置服务器地址" : "当前：\(ServerConfig.baseURL)")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity)
                 }
             }
-            .navigationTitle("登录")
+            .navigationTitle(isRegister ? "注册" : "登录")
             .navigationBarTitleDisplayMode(.inline)
+            .scrollDismissesKeyboard(.interactively)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
+                ToolbarItem(placement: .cancellationAction) {
                     Button("取消") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(isRegister ? "注册" : "登录") { submit() }
+                        .disabled(!canSubmit)
+                }
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button(isRegister ? "注册并登录" : "登录") { submit() }
+                        .disabled(!canSubmit)
                 }
             }
             .onAppear { account.clearError() }
+        }
+    }
+
+    private func submit() {
+        let register = isRegister
+        let rawPhone = phone
+        let rawPassword = password
+        Task {
+            let ok = register
+                ? await account.register(phone: rawPhone, password: rawPassword)
+                : await account.login(phone: rawPhone, password: rawPassword)
+            if ok { dismiss() }
         }
     }
 }
@@ -429,135 +425,6 @@ public struct HistoryScreen: View {
                     Button("清空", role: .destructive) { history.clear() }
                 }
             }
-        }
-    }
-}
-
-// MARK: - 播放源（服务端下发）
-
-public struct SourceSettingsScreen: View {
-    @ObservedObject private var store = SourceStore.shared
-
-    public init() {}
-
-    public var body: some View {
-        List {
-            Section {
-                if store.sources.isEmpty {
-                    if store.loading {
-                        HStack { ProgressView(); Text("正在从服务端拉取…").foregroundStyle(.secondary) }
-                    } else {
-                        Text(store.lastError ?? "服务端没有下发点播源")
-                            .font(.footnote).foregroundStyle(.secondary)
-                    }
-                } else {
-                    ForEach($store.sources) { $source in
-                        Toggle(isOn: $source.enabled) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(source.name)
-                                Text(source.api).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
-                            }
-                        }
-                    }
-                }
-            } header: {
-                Text("点播源（\(store.enabledSources.count)/\(store.sources.count) 启用）")
-            } footer: {
-                Text("点播源由服务端 DEFAULT_SOURCES 环境变量下发，客户端不内置任何地址。这里只控制本机是否参与搜索。")
-            }
-
-            Section {
-                Button {
-                    Task { await store.refreshFromServer() }
-                } label: {
-                    Label("从服务端刷新", systemImage: "arrow.clockwise")
-                }
-            } footer: {
-                if let error = store.lastError, !store.sources.isEmpty {
-                    Text(error).foregroundStyle(.orange)
-                }
-            }
-        }
-        .navigationTitle("播放源")
-        .task {
-            if store.sources.isEmpty { await store.refreshFromServer() }
-        }
-    }
-}
-
-// MARK: - 首次启动：填写服务端地址
-
-public struct ServerSetupView: View {
-    public var onConfigured: () -> Void
-
-    @State private var value = ""
-    @State private var checking = false
-    @State private var error: String?
-
-    public init(onConfigured: @escaping () -> Void) {
-        self.onConfigured = onConfigured
-    }
-
-    public var body: some View {
-        VStack(spacing: 20) {
-            Spacer()
-            Image(systemName: "server.rack").font(.system(size: 56)).foregroundStyle(Color.accentColor)
-            Text("连接你的 LibreTV").font(.title2).bold()
-            Text("填写你部署的 LibreTV 地址，登录、点播源、收藏与历史都从这个服务端来")
-                .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
-
-            TextField("https://your-domain.com", text: $value)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .keyboardType(.URL)
-                .padding(12)
-                .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 10))
-                .padding(.horizontal, 24)
-
-            if let error {
-                Text(error).font(.footnote).foregroundStyle(.red)
-            }
-
-            Button {
-                Task { await connect() }
-            } label: {
-                HStack {
-                    if checking { ProgressView().tint(.white) }
-                    Text(checking ? "连接中…" : "连接")
-                }
-                .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.borderedProminent)
-            .disabled(checking || value.trimmingCharacters(in: .whitespaces).isEmpty)
-            .padding(.horizontal, 24)
-            Spacer()
-        }
-        .padding()
-    }
-
-    private func connect() async {
-        checking = true
-        error = nil
-        defer { Task { @MainActor in checking = false } }
-
-        var candidate = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        while candidate.hasSuffix("/") { candidate.removeLast() }
-        guard URLComponents(string: candidate)?.host != nil else {
-            error = "地址不合法，需要带 http:// 或 https://"
-            return
-        }
-
-        let previous = ServerConfig.baseURL
-        ServerConfig.baseURL = candidate
-        do {
-            let status = try await APIClient.send(path: "/api/status")
-            guard status["version"] != nil || status["passwordRequired"] != nil else {
-                throw APIError.server("这个地址看起来不是 LibreTV")
-            }
-            await MainActor.run { onConfigured() }
-        } catch {
-            ServerConfig.baseURL = previous
-            await MainActor.run { self.error = error.localizedDescription }
         }
     }
 }
@@ -657,43 +524,3 @@ public struct LoginGateView: View {
     }
 }
 
-// MARK: - 服务器设置
-
-public struct ServerSettingsScreen: View {
-    @State private var value = ServerConfig.baseURL
-    @State private var saved = false
-
-    public init() {}
-
-    public var body: some View {
-        Form {
-            Section {
-                TextField("http://example.com:8080", text: $value)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .keyboardType(.URL)
-                Button("保存") {
-                    ServerConfig.baseURL = value
-                    value = ServerConfig.baseURL
-                    saved = true
-                }
-                Button("恢复默认地址") {
-                    UserDefaults.standard.removeObject(forKey: "server.baseURL")
-                    value = ServerConfig.baseURL
-                }
-            } header: {
-                Text("LibreTV 服务端地址")
-            } footer: {
-                Text("登录、收藏与历史同步、首页推荐都走这个地址。必须是你能访问到的 LibreTV 部署。")
-            }
-
-            Section("当前生效") {
-                Text(ServerConfig.baseURL).font(.footnote).foregroundStyle(.secondary)
-            }
-        }
-        .navigationTitle("服务器")
-        .alert("已保存", isPresented: $saved) {
-            Button("好", role: .cancel) {}
-        }
-    }
-}
