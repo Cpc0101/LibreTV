@@ -89,19 +89,29 @@ public struct FullScreenPlayer: View {
     }
 
     public var body: some View {
-        ZStack(alignment: .topLeading) {
-            Color.black.ignoresSafeArea()
-            PlayerView(url: episode.url, startAt: startAt, onProgress: onProgress).ignoresSafeArea()
-            Button { dismiss() } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 16, weight: .bold))
-                    .padding(10)
-                    .background(.ultraThinMaterial, in: Circle())
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                Button { dismiss() } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 16, weight: .bold))
+                        .frame(width: 36, height: 36)
+                        .background(.ultraThinMaterial, in: Circle())
+                }
+                .accessibilityLabel("关闭")
+                Text(episode.name)
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(.leading, 16)
-            .padding(.top, 8)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(.black)
+
+            PlayerView(url: episode.url, startAt: startAt, onProgress: onProgress)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .statusBarHidden(true)
+        .background(.black)
     }
 }
 
@@ -128,16 +138,17 @@ public struct PosterRow: View {
             .clipShape(RoundedRectangle(cornerRadius: 7))
 
             VStack(alignment: .leading, spacing: 4) {
-                Text(item.name).font(.headline).lineLimit(1)
+                Text(item.name).font(.headline).lineLimit(2)
                 Text(subtitleOverride ?? item.subtitle)
-                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    .font(.caption).foregroundStyle(.secondary).lineLimit(2)
                 Text(item.sourceName)
                     .font(.caption2)
+                    .lineLimit(1)
                     .padding(.horizontal, 6).padding(.vertical, 2)
                     .background(Color.accentColor.opacity(0.18), in: Capsule())
                     .foregroundStyle(Color.accentColor)
             }
-            Spacer(minLength: 0)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.vertical, 3)
     }
@@ -161,18 +172,24 @@ public struct DetailScreen: View {
         self.item = item
     }
 
+    @Environment(\.horizontalSizeClass) private var sizeClass
+
+    private var wide: Bool { sizeClass == .regular }
+
     public var body: some View {
-        GeometryReader { geo in
-            let wide = geo.size.width > 700
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    playerArea(wide: wide)
-                    header
-                    episodeGrid(wide: wide)
-                }
-                .padding(wide ? 24 : 12)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                playerArea
+                header
+                episodeGrid
             }
+            .padding(.horizontal, wide ? 24 : 16)
+            .padding(.top, 8)
+            .padding(.bottom, 28)
+            .frame(maxWidth: wide ? 720 : .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity)
         }
+        .scrollDismissesKeyboard(.interactively)
         .navigationTitle(item.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -223,63 +240,71 @@ public struct DetailScreen: View {
     }
 
     @ViewBuilder
-    private func playerArea(wide: Bool) -> some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 12).fill(Color.black)
-            if !account.isLoggedIn {
-                VStack(spacing: 12) {
-                    Image(systemName: "lock.fill").font(.system(size: 30)).foregroundStyle(.white.opacity(0.7))
-                    Text("登录后才能播放").font(.headline).foregroundStyle(.white)
-                    Button("去登录") { showLogin = true }
-                        .buttonStyle(.borderedProminent)
-                }
-            } else if let ep = currentEpisode {
-                PlayerView(url: ep.url, startAt: startAt, onProgress: saveProgress)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
-                VStack {
-                    Spacer()
-                    HStack {
-                        Spacer()
-                        Button { showFull = true } label: {
-                            Image(systemName: "arrow.up.left.and.arrow.down.right")
-                                .padding(8)
-                                .background(.ultraThinMaterial, in: Circle())
-                        }
-                        .padding(10)
+    private var playerArea: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 12).fill(Color.black)
+                if !account.isLoggedIn {
+                    VStack(spacing: 12) {
+                        Image(systemName: "lock.fill").font(.system(size: 30)).foregroundStyle(.white.opacity(0.7))
+                        Text("登录后才能播放").font(.headline).foregroundStyle(.white)
+                        Button("去登录") { showLogin = true }
+                            .buttonStyle(.borderedProminent)
                     }
+                } else if let ep = currentEpisode {
+                    PlayerView(url: ep.url, startAt: startAt, onProgress: saveProgress)
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                } else {
+                    ProgressView()
                 }
-            } else {
-                ProgressView()
+            }
+            .aspectRatio(16.0 / 9.0, contentMode: .fit)
+
+            if account.isLoggedIn, currentEpisode != nil {
+                Button { showFull = true } label: {
+                    Label("全屏播放", systemImage: "arrow.up.left.and.arrow.down.right")
+                        .frame(maxWidth: .infinity)
+                        .frame(minHeight: 44)
+                }
+                .buttonStyle(.bordered)
             }
         }
-        .frame(maxWidth: wide ? 640 : .infinity)
-        .aspectRatio(16.0 / 9.0, contentMode: .fit)
     }
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(item.name).font(.title2).bold()
             Text(item.subtitle).font(.subheadline).foregroundStyle(.secondary)
-            HStack(spacing: 8) {
-                Label(item.sourceName, systemImage: "antenna.radiowaves.left.and.radiowaves.right")
-                    .font(.caption2)
-                    .padding(.horizontal, 8).padding(.vertical, 3)
-                    .background(Color.accentColor.opacity(0.18), in: Capsule())
-                    .foregroundStyle(Color.accentColor)
-
-                if let record = history.records.first(where: { $0.name == item.name }) {
-                    Text("看到 \(record.progressText)")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { sourceBadge; progressLabel }
+                VStack(alignment: .leading, spacing: 6) { sourceBadge; progressLabel }
             }
         }
     }
 
-    private func episodeGrid(wide: Bool) -> some View {
+    private var sourceBadge: some View {
+        Label(item.sourceName, systemImage: "antenna.radiowaves.left.and.radiowaves.right")
+            .font(.caption2)
+            .lineLimit(1)
+            .padding(.horizontal, 8).padding(.vertical, 3)
+            .background(Color.accentColor.opacity(0.18), in: Capsule())
+            .foregroundStyle(Color.accentColor)
+    }
+
+    @ViewBuilder
+    private var progressLabel: some View {
+        if let record = history.records.first(where: { $0.name == item.name }) {
+            Text("看到 \(record.progressText)")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+        }
+    }
+
+    private var episodeGrid: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("选集（\(item.episodes.count)）").font(.headline)
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: wide ? 96 : 78), spacing: 8)],
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: wide ? 120 : 104), spacing: 8)],
                       alignment: .leading, spacing: 8) {
                 ForEach(Array(item.episodes.enumerated()), id: \.element.id) { index, ep in
                     Button {
@@ -287,13 +312,15 @@ public struct DetailScreen: View {
                     } label: {
                         Text(ep.name)
                             .font(.system(size: 13, weight: currentIndex == index ? .bold : .regular))
-                            .lineLimit(1)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 9)
+                            .lineLimit(2)
+                            .multilineTextAlignment(.center)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .padding(.horizontal, 6)
                             .background(currentIndex == index ? Color.accentColor : Color(.secondarySystemBackground),
                                         in: RoundedRectangle(cornerRadius: 8))
                             .foregroundStyle(currentIndex == index ? Color.white : Color.primary)
                     }
+                    .buttonStyle(.plain)
                 }
             }
         }
@@ -319,49 +346,63 @@ public struct LoginScreen: View {
 
     public var body: some View {
         NavigationStack {
-            Form {
-                Section {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    Text(isRegister ? "注册一个账号" : "用手机号登录")
+                        .font(.title2.bold())
+                    Text("11 位手机号，密码至少 6 位。")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
                     TextField("11 位手机号", text: $phone)
                         .keyboardType(.numberPad)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
+                        .padding(12)
+                        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 10))
                     SecureField("密码，至少 6 位", text: $password)
                         .textContentType(isRegister ? .newPassword : .password)
                         .submitLabel(.go)
                         .onSubmit { submit() }
-                } header: {
-                    Text(isRegister ? "注册新账户" : "手机号登录")
-                } footer: {
+                        .padding(12)
+                        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 10))
                     if let error = account.lastError {
-                        Text(error).foregroundStyle(.red)
-                    } else {
-                        Text("手机号 11 位，密码至少 6 位。账号只保存在服务器。")
+                        Text(error)
+                            .font(.footnote)
+                            .foregroundStyle(.red)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
-
-                Section {
-                    Button(isRegister ? "已有账户，去登录" : "没有账户，去注册") {
+                .padding(20)
+                .frame(maxWidth: 480)
+                .frame(maxWidth: .infinity)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .safeAreaInset(edge: .bottom) {
+                VStack(spacing: 10) {
+                    Button { submit() } label: {
+                        Text(isRegister ? "注册并登录" : "登录")
+                            .frame(maxWidth: .infinity, minHeight: 48)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(!canSubmit)
+                    Button {
                         account.clearError()
                         isRegister.toggle()
+                    } label: {
+                        Text(isRegister ? "已有账户，去登录" : "没有账户，去注册")
+                            .frame(maxWidth: .infinity, minHeight: 44)
                     }
-                    .frame(maxWidth: .infinity)
                 }
+                .padding(.horizontal, 20)
+                .padding(.top, 8)
+                .padding(.bottom, 8)
+                .background(.bar)
             }
             .navigationTitle(isRegister ? "注册" : "登录")
             .navigationBarTitleDisplayMode(.inline)
-            .scrollDismissesKeyboard(.interactively)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("取消") { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(isRegister ? "注册" : "登录") { submit() }
-                        .disabled(!canSubmit)
-                }
-                ToolbarItemGroup(placement: .keyboard) {
-                    Spacer()
-                    Button(isRegister ? "注册并登录" : "登录") { submit() }
-                        .disabled(!canSubmit)
                 }
             }
             .onAppear { account.clearError() }
@@ -455,6 +496,16 @@ public struct ContentUnavailableViewCompat: View {
 
 // MARK: - 首页推荐位
 
+public struct RecommendCategoryLink: Hashable {
+    public let id: String
+    public let title: String
+
+    public init(id: String, title: String) {
+        self.id = id
+        self.title = title
+    }
+}
+
 public struct RecommendRail: View {
     public let section: RecommendService.Section
     public let onTap: (RecommendItem) -> Void
@@ -466,36 +517,114 @@ public struct RecommendRail: View {
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(section.title).font(.headline).padding(.horizontal, 16)
+            HStack {
+                Text(section.title)
+                    .font(.headline)
+                    .lineLimit(1)
+                Spacer(minLength: 8)
+                NavigationLink(value: RecommendCategoryLink(id: section.id, title: section.title)) {
+                    Text("更多").font(.subheadline)
+                }
+            }
+            .padding(.horizontal, 16)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 12) {
-                    ForEach(section.items) { item in
+                    ForEach(section.items.prefix(RecommendService.homePreviewCount)) { item in
                         Button { onTap(item) } label: {
-                            VStack(alignment: .leading, spacing: 5) {
-                                AsyncImage(url: URL(string: item.cover)) { image in
-                                    image.resizable().aspectRatio(contentMode: .fill)
-                                } placeholder: {
-                                    Rectangle().fill(Color(.tertiarySystemBackground))
-                                }
-                                .frame(width: 104, height: 148)
-                                .clipShape(RoundedRectangle(cornerRadius: 8))
-
-                                Text(item.title)
-                                    .font(.caption)
-                                    .lineLimit(1)
-                                    .frame(width: 104, alignment: .leading)
-                                if !item.rating.isEmpty {
-                                    Text("★ \(item.rating)")
-                                        .font(.caption2)
-                                        .foregroundStyle(.orange)
-                                }
-                            }
+                            RecommendPoster(item: item)
                         }
                         .buttonStyle(.plain)
                     }
                 }
                 .padding(.horizontal, 16)
             }
+        }
+    }
+}
+
+public struct RecommendPoster: View {
+    public let item: RecommendItem
+
+    public init(item: RecommendItem) { self.item = item }
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            AsyncImage(url: URL(string: item.cover)) { image in
+                image.resizable().aspectRatio(contentMode: .fill)
+            } placeholder: {
+                Rectangle().fill(Color(.tertiarySystemBackground))
+            }
+            .frame(width: 104, height: 148)
+            .clipShape(RoundedRectangle(cornerRadius: 8))
+
+            Text(item.title)
+                .font(.caption)
+                .lineLimit(2)
+                .multilineTextAlignment(.leading)
+                .frame(width: 104, height: 34, alignment: .topLeading)
+            if !item.rating.isEmpty {
+                Text("★ \(item.rating)")
+                    .font(.caption2)
+                    .foregroundStyle(.orange)
+            }
+        }
+    }
+}
+
+/// 点进某一类之后才请求这一榜的其余条目。
+public struct RecommendCategoryScreen: View {
+    public let categoryID: String
+    public let title: String
+    public let token: String?
+    public let onPick: (RecommendItem) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var items: [RecommendItem] = []
+    @State private var loading = true
+    @State private var failed = false
+
+    public init(categoryID: String, title: String, token: String?, onPick: @escaping (RecommendItem) -> Void) {
+        self.categoryID = categoryID
+        self.title = title
+        self.token = token
+        self.onPick = onPick
+    }
+
+    public var body: some View {
+        Group {
+            if loading {
+                ProgressView("加载\(title)…")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if items.isEmpty {
+                ContentUnavailableViewCompat(
+                    title: failed ? "这一榜没加载出来" : "这一榜是空的",
+                    icon: "film",
+                    subtitle: failed ? "检查网络后再打开一次" : "换一个分类看看"
+                )
+            } else {
+                ScrollView {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 12)], spacing: 16) {
+                        ForEach(items) { item in
+                            Button {
+                                onPick(item)
+                                dismiss()
+                            } label: {
+                                RecommendPoster(item: item)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(16)
+                }
+            }
+        }
+        .navigationTitle(title)
+        .navigationBarTitleDisplayMode(.inline)
+        .task {
+            let loaded = await RecommendService.loadCategory(id: categoryID, token: token)
+            items = loaded
+            failed = loaded.isEmpty
+            loading = false
         }
     }
 }

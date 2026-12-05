@@ -74,11 +74,23 @@ struct SearchTab: View {
                         searchBar
                         Divider().opacity(0.3)
                         content
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                 }
             }
             .navigationTitle("影视盒")
+            .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(for: VODItem.self) { DetailScreen(item: $0) }
+            .navigationDestination(for: RecommendCategoryLink.self) { link in
+                RecommendCategoryScreen(
+                    categoryID: link.id,
+                    title: link.title,
+                    token: account.token
+                ) { item in
+                    keyword = item.title
+                    runSearch()
+                }
+            }
             .task { await loadRecommendIfNeeded() }
         }
     }
@@ -95,7 +107,11 @@ struct SearchTab: View {
                 Button { keyword = ""; results = [] } label: {
                     Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
                 }
+                .frame(width: 32, height: 32)
             }
+            Button("搜索") { runSearch() }
+                .buttonStyle(.borderedProminent)
+                .disabled(keyword.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || loading)
         }
         .padding(10)
         .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 10))
@@ -106,20 +122,26 @@ struct SearchTab: View {
     @ViewBuilder
     private var content: some View {
         if loading {
-            VStack(spacing: 10) { ProgressView(); Text("搜索中…").foregroundStyle(.secondary) }
-                .padding(.top, 50)
-            Spacer()
+            VStack(spacing: 10) {
+                ProgressView()
+                Text("搜索中…").foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if !results.isEmpty {
             List(results) { item in
                 NavigationLink(value: item) { PosterRow(item: item) }
             }
             .listStyle(.plain)
+            .scrollDismissesKeyboard(.interactively)
         } else if !sections.isEmpty {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     if !keyword.isEmpty {
                         Text("没搜到「\(keyword)」，换一部试试")
-                            .font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 16)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.horizontal, 16)
                     }
                     ForEach(sections) { section in
                         RecommendRail(section: section) { item in
@@ -129,18 +151,23 @@ struct SearchTab: View {
                     }
                 }
                 .padding(.vertical, 12)
+                .padding(.bottom, 12)
             }
+            .scrollDismissesKeyboard(.interactively)
         } else if loadingRecommend {
-            VStack(spacing: 10) { ProgressView(); Text("加载推荐…").foregroundStyle(.secondary) }
-                .padding(.top, 50)
-            Spacer()
+            VStack(spacing: 10) {
+                ProgressView()
+                Text("加载推荐…").foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             VStack(spacing: 10) {
                 Image(systemName: "popcorn").font(.system(size: 40)).foregroundStyle(.secondary)
-                Text("输入片名开始搜索").foregroundStyle(.secondary)
+                Text("输入片名，点搜索").foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
             }
-            .padding(.top, 60)
-            Spacer()
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding(.horizontal, 24)
         }
     }
 

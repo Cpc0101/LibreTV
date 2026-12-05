@@ -23,6 +23,7 @@ enum PadRoute: Hashable {
     case recommend(RecommendItem)
     case history
     case account
+    case category(id: String, title: String)
 }
 
 struct PadRootView: View {
@@ -91,9 +92,11 @@ struct PadRootView: View {
                     if results.isEmpty && !sections.isEmpty {
                         ForEach(sections) { section in
                             Section(section.title) {
-                                ForEach(section.items) { item in
+                                ForEach(section.items.prefix(RecommendService.homePreviewCount)) { item in
                                     RecommendCell(item: item).tag(PadRoute.recommend(item))
                                 }
+                                Label("更多", systemImage: "chevron.right")
+                                    .tag(PadRoute.category(id: section.id, title: section.title))
                             }
                         }
                     }
@@ -129,6 +132,14 @@ struct PadRootView: View {
             NavigationStack { RecommendDetail(recommend: item) }
         case .history:
             NavigationStack { HistoryScreen() }
+        case .category(let id, let title):
+            NavigationStack {
+                RecommendCategoryScreen(categoryID: id, title: title, token: account.token) { item in
+                    keyword = item.title
+                    runSearch()
+                    route = nil
+                }
+            }
         case .account:
             NavigationStack { AccountPane() }
         case nil:
@@ -152,7 +163,11 @@ struct PadRootView: View {
                 Button { keyword = ""; results = [] } label: {
                     Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
                 }
+                .frame(width: 32, height: 32)
             }
+            Button("搜索") { runSearch() }
+                .buttonStyle(.borderedProminent)
+                .disabled(keyword.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || loading)
         }
         .padding(9)
         .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 9))

@@ -322,13 +322,16 @@ public enum RecommendService {
         ("baidu_teleplay", "百度热播剧"),
     ]
 
+    /// 首页每一类只取这么多，避免一进首页就把整榜海报都拉下来。
+    public static let homePreviewCount = 4
+
     public static func load(token: String?) async -> [Section] {
         var sections: [Section] = []
 
         await withTaskGroup(of: Section?.self) { group in
             for (id, title) in listIDs {
                 group.addTask {
-                    let items = await fetchList(id: id, token: token)
+                    let items = await fetchList(id: id, token: token, limit: homePreviewCount)
                     return items.isEmpty ? nil : Section(id: id, title: title, items: items)
                 }
             }
@@ -341,7 +344,12 @@ public enum RecommendService {
         return sections.sorted { (order.firstIndex(of: $0.id) ?? 99) < (order.firstIndex(of: $1.id) ?? 99) }
     }
 
-    private static func fetchList(id: String, token: String?) async -> [RecommendItem] {
+    /// 用户点进某一类之后才拉这一榜的其余条目。
+    public static func loadCategory(id: String, token: String?) async -> [RecommendItem] {
+        await fetchList(id: id, token: token, limit: nil)
+    }
+
+    private static func fetchList(id: String, token: String?, limit: Int?) async -> [RecommendItem] {
         guard let result = try? await APIClient.send(
             path: "/api/hot-list", query: ["id": id], token: token
         ), let raw = result["items"] else { return [] }
@@ -349,6 +357,7 @@ public enum RecommendService {
         guard JSONSerialization.isValidJSONObject(raw),
               let data = try? JSONSerialization.data(withJSONObject: raw),
               let items = try? JSONDecoder().decode([RecommendItem].self, from: data) else { return [] }
-        return Array(items.prefix(20))
+        guard let limit else { return items }
+        return Array(items.prefix(limit))
     }
 }
