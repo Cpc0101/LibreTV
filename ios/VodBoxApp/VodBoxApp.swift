@@ -61,7 +61,7 @@ struct SearchTab: View {
     @State private var keyword = ""
     @State private var results: [VODItem] = []
     @State private var loading = false
-    @State private var sections: [RecommendService.Section] = []
+    @State private var catalogs: [SourceCatalog] = []
     @State private var loadingRecommend = false
 
     var body: some View {
@@ -81,15 +81,8 @@ struct SearchTab: View {
             .navigationTitle("影视盒")
             .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(for: VODItem.self) { DetailScreen(item: $0) }
-            .navigationDestination(for: RecommendCategoryLink.self) { link in
-                RecommendCategoryScreen(
-                    categoryID: link.id,
-                    title: link.title,
-                    token: account.token
-                ) { item in
-                    keyword = item.title
-                    runSearch()
-                }
+            .navigationDestination(for: VodSource.self) { source in
+                SourceCatalogScreen(source: source)
             }
             .task { await loadRecommendIfNeeded() }
         }
@@ -133,7 +126,7 @@ struct SearchTab: View {
             }
             .listStyle(.plain)
             .scrollDismissesKeyboard(.interactively)
-        } else if !sections.isEmpty {
+        } else if !catalogs.isEmpty {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     if !keyword.isEmpty {
@@ -143,11 +136,8 @@ struct SearchTab: View {
                             .fixedSize(horizontal: false, vertical: true)
                             .padding(.horizontal, 16)
                     }
-                    ForEach(sections) { section in
-                        RecommendRail(section: section) { item in
-                            keyword = item.title
-                            runSearch()
-                        }
+                    ForEach(catalogs) { catalog in
+                        SourceRail(catalog: catalog)
                     }
                 }
                 .padding(.vertical, 12)
@@ -185,12 +175,100 @@ struct SearchTab: View {
     }
 
     private func loadRecommendIfNeeded() async {
-        guard account.isLoggedIn, sections.isEmpty, !loadingRecommend else { return }
+        guard account.isLoggedIn, catalogs.isEmpty, !loadingRecommend else { return }
         loadingRecommend = true
-        let loaded = await RecommendService.load(token: AccountStore.shared.token)
+        await SourceStore.shared.refreshFromServer()
+        let sources = SourceStore.shared.enabledSources
+        var built: [SourceCatalog] = []
+        for source in sources {
+            let page = await VODService.latest(source: source)
+            let preview = Array(page.prefix(4))
+            if !preview.isEmpty {
+                built.append(SourceCatalog(source: source, items: preview))
+            }
+        }
         await MainActor.run {
-            sections = loaded
+            catalogs = built
             loadingRecommend = false
+        }
+    }
+}
+
+struct SourceCatalog: Identifiable {
+    let source: VodSource
+    let items: [VODItem]
+    var id: String { source.api }
+}
+
+struct SourceRail: View {
+    let catalog: SourceCatalog
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text(catalog.source.name)
+                    .font(.headline)
+                    .lineLimit(1)
+                Spacer(minLength: 8)
+                NavigationLink(value: catalog.source) {
+                    Text("更多").font(.subheadline)
+                }
+            }
+            .padding(.horizontal, 16)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 12) {
+                    ForEach(catalog.items) { item in
+                        NavigationLink(value: item) {
+                            VStack(alignment: .leading, spacing: 5) {
+                                AsyncImage(url: URL(string: item.pic)) { image in
+                                    image.resizable().aspectRatio(contentMode: .fill)
+                                } placeholder: {
+                                    Rectangle().fill(Color(.tertiarySystemBackground))
+                                }
+                                .frame(width: 104, height: 148)
+                                .clipped()
+                                .clipShape(RoundedRectangle(cornerRadius: 8))
+                                Text(item.name)
+                                    .font(.caption)
+                                    .foregroundStyle(.primary)
+                                    .lineLimit(2)
+                                    .multilineTextAlignment(.leading)
+                                    .frame(width: 104, height: 34, alignment: .topLeading)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 16)
+            }
+        }
+    }
+}
+
+struct SourceCatalogScreen: View {
+    let source: VodSource
+    @State private var items: [VODItem] = []
+    @State private var loading = true
+
+    var body: some View {
+        Group {
+            if loading {
+                ProgressView("加载\(source.name)…")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if items.isEmpty {
+                ContentUnavailableViewCompat(title: "没有片源", icon: "film", subtitle: "这一源暂时没有可播放的条目")
+            } else {
+                List(items) { item in
+                    NavigationLink(value: item) { PosterRow(item: item) }
+                }
+                .listStyle(.plain)
+            }
+        }
+        .navigationTitle(source.name)
+        .navigationBarTitleDisplayMode(.inline)
+        .task {
+            items = await VODService.latest(source: source)
+            loading = false
         }
     }
 }

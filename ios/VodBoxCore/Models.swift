@@ -126,6 +126,27 @@ struct ServerSource: Codable {
 // MARK: - 苹果CMS 采集接口
 
 public enum VODService {
+    /// 某一采集源的最新条目。首页只保留前几条，点进分类再要整页。
+    public static func latest(source: VodSource, page: Int = 1) async -> [VODItem] {
+        guard var comps = URLComponents(string: source.api) else { return [] }
+        var query = comps.queryItems ?? []
+        query.append(URLQueryItem(name: "ac", value: "detail"))
+        query.append(URLQueryItem(name: "pg", value: String(page)))
+        comps.queryItems = query
+        guard let url = comps.url else { return [] }
+
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 15
+        request.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)",
+                         forHTTPHeaderField: "User-Agent")
+        do {
+            let (data, _) = try await URLSession.shared.data(for: request)
+            return parse(data: data, source: source)
+        } catch {
+            return []
+        }
+    }
+
     public static func search(keyword: String, sources: [VodSource]) async -> [VODItem] {
         await withTaskGroup(of: [VODItem].self) { group in
             for source in sources {
