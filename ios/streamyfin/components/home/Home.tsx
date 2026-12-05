@@ -1,15 +1,14 @@
-import { Image } from "expo-image";
 import { useCallback, useEffect, useState } from "react";
-import { Pressable, RefreshControl, ScrollView, View } from "react-native";
+import { RefreshControl, ScrollView, View } from "react-native";
 import { Text } from "@/components/common/Text";
 import { Purchase } from "@/components/home/Purchase";
+import { Poster } from "@/components/libretv/Poster";
 import useRouter from "@/hooks/useAppRouter";
 import {
   type LibreSource,
   type LibreVideo,
   fetchSources,
   latestFrom,
-  posterUri,
   readMembership,
   resolvePlaybackUrl,
 } from "@/utils/libretv";
@@ -31,38 +30,49 @@ function insertRail(current: Rail[], rail: Rail, order: LibreSource[]) {
 export function Home() {
   const router = useRouter();
   const [rails, setRails] = useState<Rail[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [status, setStatus] = useState("正在读取播放源");
+  const [pulling, setPulling] = useState(false);
   const [error, setError] = useState("");
   const [buying, setBuying] = useState(false);
 
-  const load = useCallback(async (keep: boolean) => {
-    setLoading(true);
+  const load = useCallback((keep: boolean) => {
     if (!keep) setError("");
-    let sources: LibreSource[] = [];
-    try {
-      sources = await fetchSources();
-    } catch (e) {
-      if (!keep) setError(e instanceof Error ? e.message : "加载失败");
-      setLoading(false);
-      return;
-    }
-    if (!sources.length) {
-      if (!keep) setError("服务器没有下发播放源");
-      setLoading(false);
-      return;
-    }
-    let arrived = 0;
-    await Promise.all(
-      sources.map(async (source) => {
-        const videos = await latestFrom(source);
-        if (!videos.length) return;
-        arrived += 1;
-        setError("");
-        setRails((current) => insertRail(current, { source, videos }, sources));
-      }),
-    );
-    if (!arrived && !keep) setError("播放源没有在时限内响应");
-    setLoading(false);
+    void (async () => {
+      let sources: LibreSource[] = [];
+      try {
+        sources = await fetchSources();
+      } catch (e) {
+        if (!keep) setError(e instanceof Error ? e.message : "加载失败");
+        setStatus(keep ? "" : "没有可显示的片源");
+        setPulling(false);
+        return;
+      }
+      setPulling(false);
+      if (!sources.length) {
+        if (!keep) setError("服务器没有下发播放源");
+        setStatus("没有可显示的片源");
+        return;
+      }
+      const tally = { pending: sources.length, shown: 0 };
+      for (const source of sources) {
+        void latestFrom(source).then((videos) => {
+          const ready = videos.filter((video) => video.pic.trim());
+          tally.pending -= 1;
+          if (ready.length) {
+            tally.shown += 1;
+            setError("");
+            setRails((current) => {
+              const next = insertRail(current, { source, videos: ready }, sources);
+              setStatus(`全部片源 · ${next.length}`);
+              return next;
+            });
+          } else if (tally.pending === 0 && tally.shown === 0 && !keep) {
+            setError("播放源没有在时限内响应");
+            setStatus("没有可显示的片源");
+          }
+        });
+      }
+    })();
   }, []);
 
   useEffect(() => {
@@ -91,32 +101,28 @@ export function Home() {
     });
   };
 
-  const subtitle = rails.length
-    ? `全部片源 · ${rails.length}${loading ? " · 还在读取" : ""}`
-    : loading
-      ? "正在读取播放源"
-      : "没有可显示的片源";
-
   return (
     <View style={{ flex: 1, backgroundColor: "#0e0e10" }}>
     <ScrollView
       style={{ flex: 1 }}
-      refreshControl={<RefreshControl refreshing={loading && rails.length > 0} onRefresh={() => load(true)} />}
+      refreshControl={
+        <RefreshControl
+          refreshing={pulling}
+          onRefresh={() => {
+            setPulling(true);
+            load(true);
+          }}
+        />
+      }
       contentContainerStyle={{ paddingTop: 64, paddingBottom: 40 }}
     >
       <Text style={{ color: "white", fontSize: 28, fontWeight: "700", marginHorizontal: 16 }}>
         首页
       </Text>
       <Text style={{ color: "#aaa", marginHorizontal: 16, marginBottom: 16 }}>
-        {subtitle}
+        {rails.length ? `全部片源 · ${rails.length}` : status}
       </Text>
-      {loading && !rails.length ? (
-        <Text style={{ color: "#aaa", margin: 16 }}>加载中...</Text>
-      ) : null}
-      {error && !rails.length ? (
-        <Text style={{ color: "#f66", margin: 16 }}>{error}</Text>
-      ) : null}
-      {error && rails.length ? (
+      {error ? (
         <Text style={{ color: "#f66", marginHorizontal: 16, marginBottom: 8 }}>{error}</Text>
       ) : null}
       {rails.map((rail) => (
@@ -126,16 +132,7 @@ export function Home() {
           </Text>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 16 }}>
             {rail.videos.slice(0, 8).map((video) => (
-              <Pressable key={`${video.sourceKey}-${video.id}`} onPress={() => open(video)} style={{ width: 122, marginRight: 12 }}>
-                <Image
-                  source={posterUri(video.pic) ? { uri: posterUri(video.pic) } : undefined}
-                  style={{ width: 122, height: 174, borderRadius: 12, backgroundColor: "#222" }}
-                  contentFit="cover"
-                />
-                <Text numberOfLines={2} style={{ color: "white", marginTop: 6 }}>
-                  {video.name}
-                </Text>
-              </Pressable>
+              <Poster key={`${video.sourceKey}-${video.id}`} video={video} onPress={() => open(video)} />
             ))}
           </ScrollView>
         </View>

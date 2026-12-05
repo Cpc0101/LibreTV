@@ -1,6 +1,7 @@
 import { storage } from "@/utils/mmkv";
 
 export const LIBRETV_ORIGIN = "https://libretv.minocc.top";
+export const PERPAY_BUY_URL = "https://pay.minocc.top/shop?hostname=libretv.minocc.top";
 export const PERPAY_SKU_URL =
   "https://pay.minocc.top/api/public/v1/skus?origin=https://libretv.minocc.top";
 
@@ -73,10 +74,23 @@ export async function loginLibreTV(phone: string, password: string, register: bo
   };
 }
 
+export type LibreAccount = {
+  loggedIn: boolean;
+  phone: string;
+  memberActive: boolean;
+  memberUntil: number | null;
+};
+
 /** 向账户接口核对是否已购买年费。核对失败时不允许播放，避免沿用旧的试用标记。 */
-export async function readMembership(): Promise<{ memberActive: boolean }> {
+export async function readMembership(): Promise<LibreAccount> {
   const token = storage.getString("libretvToken") || storage.getString("token") || "";
-  if (!token) return { memberActive: false };
+  let phone = "";
+  try {
+    phone = String((JSON.parse(storage.getString("user") || "{}") as { Name?: string }).Name || "");
+  } catch {
+    phone = "";
+  }
+  if (!token) return { loggedIn: false, phone, memberActive: false, memberUntil: null };
   const body = await withDeadline(
     fetch(`${LIBRETV_ORIGIN}/api/account/me`, {
       headers: { Accept: "application/json", Authorization: `Bearer ${token}` },
@@ -87,8 +101,10 @@ export async function readMembership(): Promise<{ memberActive: boolean }> {
   // 旧服务端会带 membershipEnabled，并且把 5 天试用当成已开通。那种响应不能播放。
   const legacyTrial = typeof body?.membershipEnabled === "boolean";
   const memberActive = !legacyTrial && (body?.paid === true || body?.memberActive === true);
+  const memberUntil = typeof body?.memberUntil === "number" ? body.memberUntil : null;
+  if (typeof body?.phone === "string" && body.phone) phone = body.phone;
   storage.set("libretvMember", memberActive ? "1" : "0");
-  return { memberActive };
+  return { loggedIn: true, phone, memberActive, memberUntil };
 }
 
 export async function startYearlyCheckout(): Promise<string> {

@@ -175,6 +175,13 @@ export default function TabLayout() {
             src={require("@/assets/icons/magnifyingglass.png")}
           />
         </NativeTabs.Trigger>
+        <NativeTabs.Trigger name='(mine)' hidden={Platform.isTV}>
+          <NativeTabs.Trigger.Label>我的</NativeTabs.Trigger.Label>
+          <NativeTabs.Trigger.Icon
+            sf='person.fill'
+            src={require("@/assets/icons/ellipsis.png")}
+          />
+        </NativeTabs.Trigger>
         {/* The TV bar keeps every section as a tab (utils/tvTabs.ts).
             tvOS reports focus coming back to the selected tab as a repeated
             selection, which pops the tab to its root: a page with nothing to

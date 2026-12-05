@@ -1,14 +1,13 @@
 import { useState } from "react";
 import { Pressable, ScrollView, TextInput, View } from "react-native";
-import { Image } from "expo-image";
 import { Text } from "@/components/common/Text";
 import { Purchase } from "@/components/home/Purchase";
+import { Poster } from "@/components/libretv/Poster";
 import useRouter from "@/hooks/useAppRouter";
 import {
   type LibreSource,
   type LibreVideo,
   fetchSources,
-  posterUri,
   readMembership,
   resolvePlaybackUrl,
   searchSource,
@@ -106,18 +105,12 @@ export default function SearchPage() {
       <Text style={{ color: queried && !results.length && !busy ? "#f66" : "#aaa", marginVertical: 12 }}>{notice}</Text>
       <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
         {results.map((video) => (
-          <Pressable
+          <Poster
             key={`${video.sourceKey}-${video.id}`}
-            style={{ width: 122, marginRight: 12, marginBottom: 16 }}
+            video={video}
+            caption={video.sourceName}
             onPress={() => open(video)}
-          >
-            <Image
-              source={posterUri(video.pic) ? { uri: posterUri(video.pic) } : undefined}
-              style={{ width: 122, height: 174, borderRadius: 12, backgroundColor: "#222" }}
-            />
-            <Text numberOfLines={2} style={{ color: "white", marginTop: 6 }}>{video.name}</Text>
-            <Text numberOfLines={1} style={{ color: "#888", marginTop: 2 }}>{video.sourceName}</Text>
-          </Pressable>
+          />
         ))}
       </View>
     </ScrollView>
