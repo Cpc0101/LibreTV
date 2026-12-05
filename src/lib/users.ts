@@ -28,6 +28,15 @@ export interface UserRecord {
 
 const TRIAL_MS = 5 * 24 * 60 * 60 * 1000;
 
+/**
+ * 会员开关。未设置或任何非关闭值都视为开启，避免漏配后把现网会员关掉。
+ * 关闭仅接受 0 / false / off / no。
+ */
+export function membershipEnabled(): boolean {
+  const raw = String(process.env['MEMBERSHIP_ENABLED'] ?? '').trim().toLowerCase();
+  return raw !== '0' && raw !== 'false' && raw !== 'off' && raw !== 'no';
+}
+
 export const LIBRETV_YEARLY_SKU = {
   skuId: 'libretv-year',
   name: 'LibreTV 年费会员',
@@ -115,14 +124,15 @@ export function registerUser(rawPhone: string, password: string): AuthResult {
 
   const salt = crypto.randomBytes(16).toString('hex');
   const now = Date.now();
-  store[phone] = {
+  const record: UserRecord = {
     phone,
     salt,
     hash: hashPassword(password, salt),
     createdAt: now,
-    memberUntil: now + TRIAL_MS,
     sync: { favorites: [], history: [], updatedAt: 0 },
   };
+  if (membershipEnabled()) record.memberUntil = now + TRIAL_MS;
+  store[phone] = record;
   writeStore(store);
 
   return { ok: true, token: issueToken(phone), phone };
@@ -141,12 +151,13 @@ export function loginUser(rawPhone: string, password: string): AuthResult {
     return { ok: false, error: '密码不对', status: 401 };
   }
 
-  ensureTrial(phone);
+  if (membershipEnabled()) ensureTrial(phone);
   return { ok: true, token: issueToken(phone), phone };
 }
 
-/** 没有会员记录时发 5 天试用。已过期的不延长。 */
+/** 没有会员记录时发 5 天试用。已过期的不延长。开关关闭时不发放、不改记录。 */
 export function ensureTrial(phone: string): number | null {
+  if (!membershipEnabled()) return null;
   const store = readStore();
   const record = store[phone];
   if (!record) return null;
@@ -157,10 +168,15 @@ export function ensureTrial(phone: string): number | null {
   return record.memberUntil;
 }
 
-export function membershipOf(phone: string): { memberUntil: number; memberActive: boolean } | null {
+export function membershipOf(phone: string): { memberUntil: number | null; memberActive: boolean; membershipEnabled: boolean } | null {
+  const record = readStore()[phone];
+  if (!record) return null;
+  if (!membershipEnabled()) {
+    return { memberUntil: null, memberActive: true, membershipEnabled: false };
+  }
   const until = ensureTrial(phone);
   if (until == null) return null;
-  return { memberUntil: until, memberActive: Date.now() < until };
+  return { memberUntil: until, memberActive: Date.now() < until, membershipEnabled: true };
 }
 
 /** token = base64url(phone).exp.hmac */

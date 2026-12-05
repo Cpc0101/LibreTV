@@ -14,6 +14,8 @@ services:
     environment:
       # 必填：访问密码（在 .env 中设置，缺失时 compose 启动即报错提醒）
       - PASSWORD=${PASSWORD:?请在 .env 中设置 PASSWORD}
+      # 会员开关。默认开启（未设置即开启）。0/false/off/no 关闭：不发放 5 天试用，不校验年费，登录账户都可播放。
+      - MEMBERSHIP_ENABLED=${MEMBERSHIP_ENABLED:-1}
       # 可选：会话/代理签名密钥（多实例部署建议显式设置：openssl rand -hex 32）
       # - PROXY_SECRET=your-secret
       # 可选：Cookie Secure 策略覆盖（true=强制开启 / false=强制关闭；不设置时按请求协议自动推导，HTTP 部署无需配置）

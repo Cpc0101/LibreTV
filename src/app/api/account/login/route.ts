@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { LIBRETV_YEARLY_SKU, loginUser, membershipOf, checkRateLimit, clearRateLimit, clientIp } from '@/lib/users';
+import { LIBRETV_YEARLY_SKU, loginUser, membershipEnabled, membershipOf, checkRateLimit, clearRateLimit, clientIp } from '@/lib/users';
 
 export const runtime = 'nodejs';
 
@@ -30,6 +30,7 @@ export async function POST(req: Request) {
     phone: result.phone,
     memberUntil: membership?.memberUntil ?? null,
     memberActive: membership?.memberActive ?? false,
+    membershipEnabled: membership?.membershipEnabled ?? membershipEnabled(),
     sku: LIBRETV_YEARLY_SKU,
   });
 }

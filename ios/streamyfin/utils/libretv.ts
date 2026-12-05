@@ -1,3 +1,5 @@
+import { storage } from "@/utils/mmkv";
+
 export const LIBRETV_ORIGIN = "https://libretv.minocc.top";
 export const PERPAY_SKU_URL =
   "https://pay.minocc.top/api/public/v1/skus?origin=https://libretv.minocc.top";
@@ -62,13 +64,41 @@ export async function loginLibreTV(phone: string, password: string, register: bo
   );
   const token = String(body.token || "");
   if (!token) throw new Error("服务器返回数据异常");
+  const membershipEnabled = body.membershipEnabled !== false;
   return {
     token,
     phone: String(body.phone || digits),
     memberActive: body.memberActive === true,
+    membershipEnabled,
     yearlyPriceYuan: "19.9",
     yearlyDays: 365,
   };
+}
+
+/** 读取账户接口上的会员开关。关则为 false；缺省或请求失败保持已记住的值，缺省开启。 */
+export async function readMembership(): Promise<{ enabled: boolean; memberActive: boolean }> {
+  const storedEnabled = storage.getString("libretvMembership") !== "0";
+  const storedActive = storage.getString("libretvMember") === "1";
+  const token = storage.getString("libretvToken") || storage.getString("token") || "";
+  const body = await withDeadline(
+    fetch(`${LIBRETV_ORIGIN}/api/account/me`, {
+      headers: {
+        Accept: "application/json",
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+    }).then(async (response) => (await response.json().catch(() => ({}))) as Record<string, unknown>),
+    8000,
+    null as Record<string, unknown> | null,
+  );
+  if (!body || typeof body.membershipEnabled !== "boolean") {
+    return { enabled: storedEnabled, memberActive: storedActive };
+  }
+  const enabled = body.membershipEnabled;
+  storage.set("libretvMembership", enabled ? "1" : "0");
+  const memberActive = typeof body.memberActive === "boolean" ? body.memberActive : storedActive;
+  if (!enabled) storage.set("libretvMember", "1");
+  else if (typeof body.memberActive === "boolean") storage.set("libretvMember", memberActive ? "1" : "0");
+  return { enabled, memberActive: !enabled || memberActive };
 }
 
 export async function refreshSku() {

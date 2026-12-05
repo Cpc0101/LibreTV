@@ -8,6 +8,7 @@ import {
   type LibreVideo,
   fetchSources,
   firstPlayableUrl,
+  readMembership,
   searchSource,
 } from "@/utils/libretv";
 import { storage } from "@/utils/mmkv";
@@ -60,8 +61,9 @@ export default function SearchPage() {
     setBusy(false);
   };
 
-  const open = (video: LibreVideo) => {
-    if (storage.getString("libretvMember") !== "1") {
+  const open = async (video: LibreVideo) => {
+    const gate = await readMembership();
+    if (gate.enabled && !gate.memberActive) {
       const price = storage.getString("libretvPrice") || "19.9";
       const days = storage.getString("libretvDays") || "365";
       setNotice(`会员已到期 · 年费 ${price} 元 / ${days} 天`);

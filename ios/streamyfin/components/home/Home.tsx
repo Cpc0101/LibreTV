@@ -9,6 +9,7 @@ import {
   fetchSources,
   firstPlayableUrl,
   latestFrom,
+  readMembership,
 } from "@/utils/libretv";
 import { storage } from "@/utils/mmkv";
 
@@ -65,8 +66,9 @@ export function Home() {
     load(false);
   }, [load]);
 
-  const open = (video: LibreVideo) => {
-    if (storage.getString("libretvMember") !== "1") {
+  const open = async (video: LibreVideo) => {
+    const gate = await readMembership();
+    if (gate.enabled && !gate.memberActive) {
       const price = storage.getString("libretvPrice") || "19.9";
       const days = storage.getString("libretvDays") || "365";
       setError(`会员已到期 · 年费 ${price} 元 / ${days} 天`);
