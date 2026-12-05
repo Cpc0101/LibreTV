@@ -99,6 +99,9 @@ public final class AccountStore: ObservableObject {
     @Published public private(set) var phone: String?
     @Published public private(set) var lastError: String?
     @Published public private(set) var busy = false
+    @Published public private(set) var memberActive = true
+    @Published public private(set) var yearlyPriceYuan = "19.9"
+    @Published public private(set) var yearlyDays = 365
 
     private let phoneKey = "account.phone"
     private let tokenKey = "account.token"
@@ -145,10 +148,12 @@ public final class AccountStore: ObservableObject {
                 Keychain.set(token, for: tokenKey)
                 UserDefaults.standard.set(serverPhone, forKey: phoneKey)
                 phone = serverPhone
+                applyMembership(result)
                 lastError = nil
             }
             await SyncService.shared.pull()
             await SourceStore.shared.refreshFromServer()
+            await refreshSku()
             return true
         } catch {
             await MainActor.run { lastError = error.localizedDescription }
@@ -162,8 +167,12 @@ public final class AccountStore: ObservableObject {
         do {
             let result = try await APIClient.send(path: "/api/account/me", token: token)
             if let serverPhone = result["phone"] as? String {
-                await MainActor.run { phone = serverPhone }
+                await MainActor.run {
+                    phone = serverPhone
+                    applyMembership(result)
+                }
             }
+            await refreshSku()
         } catch APIError.server(let message) {
             if message.contains("未登录") || message.contains("过期") {
                 await MainActor.run { logout() }
@@ -181,6 +190,39 @@ public final class AccountStore: ObservableObject {
     }
 
     public func clearError() { lastError = nil }
+
+    private func applyMembership(_ result: [String: Any]) {
+        if let active = result["memberActive"] as? Bool {
+            memberActive = active
+        }
+        applySku(result["sku"])
+    }
+
+    /// 年费价格以 PerPay 该站点的 SKU 为准，LibreTV 只负责试用天数。
+    public func refreshSku() async {
+        guard var comps = URLComponents(string: "https://pay.minocc.top/api/public/v1/skus") else { return }
+        comps.queryItems = [URLQueryItem(name: "origin", value: ServerConfig.baseURL)]
+        guard let url = comps.url else { return }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 8
+        guard let (data, response) = try? await URLSession.shared.data(for: request),
+              (response as? HTTPURLResponse)?.statusCode == 200,
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
+        let payload = (object["data"] as? [String: Any]) ?? object
+        let skus = payload["skus"] as? [[String: Any]]
+        await MainActor.run { applySku(skus?.first) }
+    }
+
+    private func applySku(_ sku: Any?) {
+        guard let sku = sku as? [String: Any] else { return }
+        let cents = (sku["amountCents"] as? Int) ?? (sku["amountCents"] as? Double).map(Int.init) ?? (sku["amount_cents"] as? Int)
+        if let cents {
+            yearlyPriceYuan = String(format: cents % 100 == 0 ? "%.0f" : "%.1f", Double(cents) / 100)
+        }
+        if let days = sku["periodDays"] as? Int ?? sku["period_days"] as? Int {
+            yearlyDays = days
+        }
+    }
 
     /// 通讯录和键盘会带上 +86 / 0086 / 空格。登录接口只要国内 11 位。
     static func nationalMobile(_ raw: String) -> String {

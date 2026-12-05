@@ -63,6 +63,7 @@ struct SearchTab: View {
     @State private var loading = false
     @State private var catalogs: [SourceCatalog] = []
     @State private var loadingRecommend = false
+    @State private var catalogError: String?
 
     var body: some View {
         NavigationStack {
@@ -150,6 +151,15 @@ struct SearchTab: View {
                 Text("加载推荐…").foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if catalogs.isEmpty {
+            VStack(spacing: 10) {
+                Image(systemName: "wifi.exclamationmark").font(.system(size: 40)).foregroundStyle(.secondary)
+                Text(catalogError ?? "播放源没有响应")
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding(.horizontal, 24)
         } else {
             VStack(spacing: 10) {
                 Image(systemName: "popcorn").font(.system(size: 40)).foregroundStyle(.secondary)
@@ -177,19 +187,43 @@ struct SearchTab: View {
     private func loadRecommendIfNeeded() async {
         guard account.isLoggedIn, catalogs.isEmpty, !loadingRecommend else { return }
         loadingRecommend = true
+        catalogError = nil
         await SourceStore.shared.refreshFromServer()
         let sources = SourceStore.shared.enabledSources
-        var built: [SourceCatalog] = []
-        for source in sources {
-            let page = await VODService.latest(source: source)
-            let preview = Array(page.prefix(4))
-            if !preview.isEmpty {
-                built.append(SourceCatalog(source: source, items: preview))
+        if sources.isEmpty {
+            catalogError = "服务器没有下发播放源"
+            loadingRecommend = false
+            return
+        }
+        await withTaskGroup(of: SourceCatalog?.self) { group in
+            for source in sources {
+                group.addTask { await Self.previewCatalog(source) }
+            }
+            for await catalog in group {
+                guard let catalog else { continue }
+                await MainActor.run {
+                    catalogs.append(catalog)
+                    loadingRecommend = false
+                }
             }
         }
         await MainActor.run {
-            catalogs = built
             loadingRecommend = false
+            if catalogs.isEmpty { catalogError = "播放源没有在时限内响应" }
+        }
+    }
+
+    private static func previewCatalog(_ source: VodSource) async -> SourceCatalog? {
+        await withTaskGroup(of: [VODItem]?.self) { group in
+            group.addTask { await VODService.latest(source: source) }
+            group.addTask {
+                try? await Task.sleep(nanoseconds: 8_000_000_000)
+                return nil
+            }
+            let first = await group.next() ?? nil
+            group.cancelAll()
+            guard let page = first, !page.isEmpty else { return nil }
+            return SourceCatalog(source: source, items: Array(page.prefix(4)))
         }
     }
 }

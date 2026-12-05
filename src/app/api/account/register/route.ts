@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { registerUser, checkRateLimit, clearRateLimit, clientIp } from '@/lib/users';
+import { LIBRETV_YEARLY_SKU, membershipOf, registerUser, checkRateLimit, clearRateLimit, clientIp } from '@/lib/users';
 
 export const runtime = 'nodejs';
 
@@ -23,5 +23,13 @@ export async function POST(req: Request) {
   }
 
   clearRateLimit(ip);
-  return NextResponse.json({ success: true, token: result.token, phone: result.phone });
+  const membership = membershipOf(result.phone);
+  return NextResponse.json({
+    success: true,
+    token: result.token,
+    phone: result.phone,
+    memberUntil: membership?.memberUntil ?? null,
+    memberActive: membership?.memberActive ?? false,
+    sku: LIBRETV_YEARLY_SKU,
+  });
 }

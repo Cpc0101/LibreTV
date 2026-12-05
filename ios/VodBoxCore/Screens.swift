@@ -21,8 +21,8 @@ public struct PlayerView: UIViewControllerRepresentable {
         let player = AVPlayer(url: url)
         controller.player = player
         controller.showsPlaybackControls = true
-        controller.allowsPictureInPicturePlayback = true
-        controller.canStartPictureInPictureAutomaticallyFromInline = true
+        controller.allowsPictureInPicturePlayback = false
+        controller.canStartPictureInPictureAutomaticallyFromInline = false
         controller.videoGravity = .resizeAspect
 
         if startAt > 1 {
@@ -251,16 +251,30 @@ public struct DetailScreen: View {
                         Button("去登录") { showLogin = true }
                             .buttonStyle(.borderedProminent)
                     }
+                } else if !account.memberActive {
+                    VStack(spacing: 12) {
+                        Image(systemName: "lock.fill").font(.system(size: 30)).foregroundStyle(.white.opacity(0.7))
+                        Text("会员已到期").font(.headline).foregroundStyle(.white)
+                        Text("年费 \(account.yearlyPriceYuan) 元，\(account.yearlyDays) 天")
+                            .font(.footnote)
+                            .foregroundStyle(.white.opacity(0.8))
+                    }
+                } else if showFull {
+                    RoundedRectangle(cornerRadius: 12).fill(Color.black)
+                    Text("正在全屏播放")
+                        .font(.footnote)
+                        .foregroundStyle(.white.opacity(0.8))
                 } else if let ep = currentEpisode {
                     PlayerView(url: ep.url, startAt: startAt, onProgress: saveProgress)
                         .clipShape(RoundedRectangle(cornerRadius: 12))
+                        .id(ep.url)
                 } else {
                     ProgressView()
                 }
             }
             .aspectRatio(16.0 / 9.0, contentMode: .fit)
 
-            if account.isLoggedIn, currentEpisode != nil {
+            if account.isLoggedIn, account.memberActive, currentEpisode != nil {
                 Button { showFull = true } label: {
                     Label("全屏播放", systemImage: "arrow.up.left.and.arrow.down.right")
                         .frame(maxWidth: .infinity)

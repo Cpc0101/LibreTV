@@ -136,7 +136,7 @@ public enum VODService {
         guard let url = comps.url else { return [] }
 
         var request = URLRequest(url: url)
-        request.timeoutInterval = 15
+        request.timeoutInterval = 8
         request.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)",
                          forHTTPHeaderField: "User-Agent")
         do {
@@ -179,7 +179,7 @@ public enum VODService {
         guard let url = comps.url else { return [] }
 
         var request = URLRequest(url: url)
-        request.timeoutInterval = 15
+        request.timeoutInterval = 8
         request.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)",
                          forHTTPHeaderField: "User-Agent")
 

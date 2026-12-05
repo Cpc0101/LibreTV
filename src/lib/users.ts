@@ -21,8 +21,20 @@ export interface UserRecord {
   salt: string;
   hash: string;
   createdAt: number;
+  /** 会员到期时间（毫秒）。首次登录才写入 5 天试用，过期后不再自动续。 */
+  memberUntil?: number;
   sync?: SyncBlob;
 }
+
+const TRIAL_MS = 5 * 24 * 60 * 60 * 1000;
+
+export const LIBRETV_YEARLY_SKU = {
+  skuId: 'libretv-year',
+  name: 'LibreTV 年费会员',
+  amountCents: 1990,
+  periodDays: 365,
+  origin: 'https://libretv.minocc.top',
+} as const;
 
 type Store = Record<string, UserRecord>;
 
@@ -102,11 +114,13 @@ export function registerUser(rawPhone: string, password: string): AuthResult {
   if (store[phone]) return { ok: false, error: '该手机号已注册，请直接登录', status: 409 };
 
   const salt = crypto.randomBytes(16).toString('hex');
+  const now = Date.now();
   store[phone] = {
     phone,
     salt,
     hash: hashPassword(password, salt),
-    createdAt: Date.now(),
+    createdAt: now,
+    memberUntil: now + TRIAL_MS,
     sync: { favorites: [], history: [], updatedAt: 0 },
   };
   writeStore(store);
@@ -127,7 +141,26 @@ export function loginUser(rawPhone: string, password: string): AuthResult {
     return { ok: false, error: '密码不对', status: 401 };
   }
 
+  ensureTrial(phone);
   return { ok: true, token: issueToken(phone), phone };
+}
+
+/** 没有会员记录时发 5 天试用。已过期的不延长。 */
+export function ensureTrial(phone: string): number | null {
+  const store = readStore();
+  const record = store[phone];
+  if (!record) return null;
+  if (record.memberUntil == null) {
+    record.memberUntil = Date.now() + TRIAL_MS;
+    writeStore(store);
+  }
+  return record.memberUntil;
+}
+
+export function membershipOf(phone: string): { memberUntil: number; memberActive: boolean } | null {
+  const until = ensureTrial(phone);
+  if (until == null) return null;
+  return { memberUntil: until, memberActive: Date.now() < until };
 }
 
 /** token = base64url(phone).exp.hmac */

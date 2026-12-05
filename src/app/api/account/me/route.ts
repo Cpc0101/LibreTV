@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { phoneFromRequest, readSync } from '@/lib/users';
+import { LIBRETV_YEARLY_SKU, membershipOf, phoneFromRequest, readSync } from '@/lib/users';
 
 export const runtime = 'nodejs';
 
@@ -11,9 +11,13 @@ export async function GET(req: Request) {
   }
 
   const sync = readSync(phone);
+  const membership = membershipOf(phone);
   return NextResponse.json({
     success: true,
     phone,
+    memberUntil: membership?.memberUntil ?? null,
+    memberActive: membership?.memberActive ?? false,
+    sku: LIBRETV_YEARLY_SKU,
     sync: {
       favorites: Array.isArray(sync.favorites) ? sync.favorites.length : 0,
       history: Array.isArray(sync.history) ? sync.history.length : 0,
