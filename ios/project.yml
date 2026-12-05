@@ -2,7 +2,7 @@ name: VodBox
 options:
   bundleIdPrefix: com.pengcheng
   deploymentTarget:
-    iOS: "16.0"
+    iOS: "17.0"
   createIntermediateGroups: true
 
 configFiles:
@@ -13,107 +13,54 @@ settings:
   base:
     DEVELOPMENT_TEAM: CYYJZBB2K3
     CODE_SIGN_STYLE: Automatic
-    SWIFT_VERSION: "5.0"
+    SWIFT_VERSION: "5.9"
 
 packages:
-  MobileVLCKit:
-    url: https://github.com/showbie/MobileVLCKit-SPM
-    exactVersion: 3.7.3
+  VLCKitSPM:
+    url: https://github.com/tylerjonesio/vlckit-spm
+    from: 3.6.0
 
 targets:
-  # 共享模块：数据模型、网络、存储、通用界面
-  VodBoxCore:
-    type: framework
-    platform: iOS
-    deploymentTarget: "16.0"
-    sources:
-      - path: VodBoxCore
-    settings:
-      base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.pengcheng.vodbox.core
-        PRODUCT_NAME: VodBoxCore
-        DEFINES_MODULE: YES
-        SKIP_INSTALL: YES
-        BUILD_LIBRARY_FOR_DISTRIBUTION: NO
-        TARGETED_DEVICE_FAMILY: "1,2"
-        GENERATE_INFOPLIST_FILE: YES
-        # 二进制包由 App 嵌入。这里只链接，避免 Xcode 再从构建产物目录拷一次不存在的 MobileVLCKit。
-        FRAMEWORK_SEARCH_PATHS: $(inherited) $(BUILD_DIR)/../../SourcePackages/artifacts/mobilevlckit-spm/MobileVLCKit/MobileVLCKit.xcframework/ios-arm64_armv7_armv7s
-        OTHER_LDFLAGS: $(inherited) -ObjC -lc++ -framework MobileVLCKit
-        LD_RUNPATH_SEARCH_PATHS: $(inherited) @executable_path/Frameworks @loader_path/Frameworks
-
-  # iPhone 端
   VodBox:
     type: application
     platform: iOS
-    deploymentTarget: "16.0"
+    deploymentTarget: "17.0"
     sources:
-      - path: VodBoxApp
+      - path: tvbox
+        excludes:
+          - Info.plist
     dependencies:
-      - target: VodBoxCore
-        embed: true
-      - package: MobileVLCKit
-        product: MobileVLCKit
+      - package: VLCKitSPM
+        product: VLCKitSPM
         embed: true
     preBuildScripts:
-      - name: Stage MobileVLCKit product
+      - name: Stage VLCKit product
         basedOnDependencyAnalysis: false
         script: |
           mkdir -p "${BUILT_PRODUCTS_DIR}"
-          : > "${BUILT_PRODUCTS_DIR}/MobileVLCKit"
+          : > "${BUILT_PRODUCTS_DIR}/VLCKitSPM"
+    postBuildScripts:
+      - name: Remove VLCKit placeholder
+        basedOnDependencyAnalysis: false
+        script: |
+          rm -f "${TARGET_BUILD_DIR}/${FRAMEWORKS_FOLDER_PATH}/VLCKitSPM"
+          if [ -n "${EXPANDED_CODE_SIGN_IDENTITY:-}" ] && [ "${EXPANDED_CODE_SIGN_IDENTITY}" != "-" ]; then
+            codesign --force --sign "${EXPANDED_CODE_SIGN_IDENTITY}" --timestamp=none "${TARGET_BUILD_DIR}/${WRAPPER_NAME}"
+          fi
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.pengcheng.vodbox
         PRODUCT_NAME: VodBox
-        MARKETING_VERSION: "2.0"
-        CURRENT_PROJECT_VERSION: "2"
+        MARKETING_VERSION: "3.0"
+        CURRENT_PROJECT_VERSION: "3"
         TARGETED_DEVICE_FAMILY: "1"
-        GENERATE_INFOPLIST_FILE: NO
-        INFOPLIST_FILE: VodBoxApp/Info.plist
-        ENABLE_BITCODE: NO
-    postBuildScripts:
-      - name: Remove MobileVLCKit placeholder
-        basedOnDependencyAnalysis: false
-        script: |
-          rm -f "${TARGET_BUILD_DIR}/${FRAMEWORKS_FOLDER_PATH}/MobileVLCKit"
-          if [ -n "${EXPANDED_CODE_SIGN_IDENTITY:-}" ] && [ "${EXPANDED_CODE_SIGN_IDENTITY}" != "-" ]; then
-            codesign --force --sign "${EXPANDED_CODE_SIGN_IDENTITY}" --timestamp=none "${TARGET_BUILD_DIR}/${WRAPPER_NAME}"
-          fi
-
-  # iPad 端
-  VodBoxPad:
-    type: application
-    platform: iOS
-    deploymentTarget: "16.0"
-    sources:
-      - path: VodBoxPad
-    dependencies:
-      - target: VodBoxCore
-        embed: true
-      - package: MobileVLCKit
-        product: MobileVLCKit
-        embed: true
-    preBuildScripts:
-      - name: Stage MobileVLCKit product
-        basedOnDependencyAnalysis: false
-        script: |
-          mkdir -p "${BUILT_PRODUCTS_DIR}"
-          : > "${BUILT_PRODUCTS_DIR}/MobileVLCKit"
-    postBuildScripts:
-      - name: Remove MobileVLCKit placeholder
-        basedOnDependencyAnalysis: false
-        script: |
-          rm -f "${TARGET_BUILD_DIR}/${FRAMEWORKS_FOLDER_PATH}/MobileVLCKit"
-          if [ -n "${EXPANDED_CODE_SIGN_IDENTITY:-}" ] && [ "${EXPANDED_CODE_SIGN_IDENTITY}" != "-" ]; then
-            codesign --force --sign "${EXPANDED_CODE_SIGN_IDENTITY}" --timestamp=none "${TARGET_BUILD_DIR}/${WRAPPER_NAME}"
-          fi
-    settings:
-      base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.pengcheng.vodboxpad
-        PRODUCT_NAME: VodBoxPad
-        MARKETING_VERSION: "2.0"
-        CURRENT_PROJECT_VERSION: "2"
-        TARGETED_DEVICE_FAMILY: "2"
-        GENERATE_INFOPLIST_FILE: NO
-        INFOPLIST_FILE: VodBoxPad/Info.plist
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_FILE: tvbox/Info.plist
+        INFOPLIST_KEY_CFBundleDisplayName: 影视盒
+        INFOPLIST_KEY_ServerBaseURL: $(SERVER_BASE_URL)
+        INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents: YES
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         ENABLE_BITCODE: NO

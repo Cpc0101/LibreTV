@@ -1,6 +1,6 @@
-# 影视盒 iOS / iPadOS 原生客户端
+# 影视盒 iOS
 
-基于 LibreTV 的点播源体系与账户体系做的原生播放器：搜索/播放直接请求采集站，登录、收藏、历史、首页推荐走 LibreTV 服务端。
+界面来自开源项目 [TVBox-Swift](https://github.com/Jstrom2022/tvbox-Swift)（MIT）。播放源只从 `https://libretv.minocc.top/api/status` 的 `defaultSources` 读取。登录、5 天试用和年费 SKU 走 LibreTV 与 PerPay。客户端没有片源编辑或服务器地址设置。
 
 ## 模块划分
 
