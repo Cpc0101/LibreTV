@@ -153,7 +153,7 @@ export function Home() {
       contentContainerStyle={{ paddingTop: 64, paddingBottom: 40 }}
     >
       <Text style={{ color: "white", fontSize: 28, fontWeight: "700", marginHorizontal: 16 }}>
-        首页
+        MinoTV
       </Text>
       <Text style={{ color: "#aaa", marginHorizontal: 16, marginBottom: 16 }}>
         {visibleRails ? `全部片源 · ${visibleRails}` : status}

@@ -33,7 +33,7 @@ export interface UserRecord {
 
 export const LIBRETV_YEARLY_SKU = {
   skuId: 'libretv-year',
-  name: 'LibreTV 年费会员',
+  name: 'MinoTV 年费会员',
   amountCents: 1990,
   periodDays: 365,
   origin: 'https://libretv.minocc.top',

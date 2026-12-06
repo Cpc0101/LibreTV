@@ -80,7 +80,7 @@ export default function MinePage() {
 
   return (
     <ScrollView style={{ flex: 1, backgroundColor: "#0e0e10" }} contentContainerStyle={{ padding: 16, paddingTop: 72 }}>
-      <Text style={{ color: "white", fontSize: 28, fontWeight: "700" }}>我的</Text>
+      <Text style={{ color: "white", fontSize: 28, fontWeight: "700" }}>MinoTV</Text>
       <Text style={{ color: "#aaa", marginTop: 18 }}>登录状态</Text>
       <Text style={{ color: "white", fontSize: 18, marginTop: 4 }}>{loggedIn ? "已登录" : "未登录"}</Text>
       <Text style={{ color: "#aaa", marginTop: 18 }}>账号</Text>

@@ -48,7 +48,7 @@ export function Login() {
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: "#0e0e10", padding: 24 }}>
       <Text style={{ fontSize: 28, fontWeight: "700", color: "white" }}>
-        {register ? "注册" : "登录"}
+        MinoTV
       </Text>
       <Text style={{ color: "#aaa", marginTop: 8, marginBottom: 24 }}>
         {`登录后才能看。年费会员 ${price} 元 / ${days} 天，购买后才能播放。`}

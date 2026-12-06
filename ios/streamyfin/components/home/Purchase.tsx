@@ -57,7 +57,7 @@ export function Purchase({ onClose, onPaid }: { onClose: () => void; onPaid: () 
       }}
     >
       <View style={{ backgroundColor: "#1c1c1f", borderRadius: 16, padding: 20 }}>
-        <Text style={{ color: "white", fontSize: 22, fontWeight: "700" }}>需要年费会员</Text>
+        <Text style={{ color: "white", fontSize: 22, fontWeight: "700" }}>MinoTV</Text>
         <Text style={{ color: "#ccc", marginTop: 10, lineHeight: 22 }}>
           {`${UNPAID_SENTENCE}。年费 ${price} 元 / ${days} 天，支付后可以播放。`}
         </Text>
