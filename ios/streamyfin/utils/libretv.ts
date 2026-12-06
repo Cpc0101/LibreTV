@@ -79,6 +79,7 @@ export type LibreAccount = {
   phone: string;
   memberActive: boolean;
   memberUntil: number | null;
+  invited: boolean;
 };
 
 /** 向账户接口核对是否已购买年费。核对失败时不允许播放，避免沿用旧的试用标记。 */
@@ -90,7 +91,7 @@ export async function readMembership(): Promise<LibreAccount> {
   } catch {
     phone = "";
   }
-  if (!token) return { loggedIn: false, phone, memberActive: false, memberUntil: null };
+  if (!token) return { loggedIn: false, phone, memberActive: false, memberUntil: null, invited: false };
   const body = await withDeadline(
     fetch(`${LIBRETV_ORIGIN}/api/account/me`, {
       headers: { Accept: "application/json", Authorization: `Bearer ${token}` },
@@ -100,11 +101,33 @@ export async function readMembership(): Promise<LibreAccount> {
   );
   // 旧服务端会带 membershipEnabled，并且把 5 天试用当成已开通。那种响应不能播放。
   const legacyTrial = typeof body?.membershipEnabled === "boolean";
-  const memberActive = !legacyTrial && (body?.paid === true || body?.memberActive === true);
+  const invited = body?.invited === true;
+  const memberActive = !legacyTrial && (body?.paid === true || body?.memberActive === true || invited);
   const memberUntil = typeof body?.memberUntil === "number" ? body.memberUntil : null;
   if (typeof body?.phone === "string" && body.phone) phone = body.phone;
   storage.set("libretvMember", memberActive ? "1" : "0");
-  return { loggedIn: true, phone, memberActive, memberUntil };
+  return { loggedIn: true, phone, memberActive, memberUntil, invited };
+}
+
+export async function redeemInviteCode(code: string): Promise<void> {
+  const token = storage.getString("libretvToken") || storage.getString("token") || "";
+  if (!token) throw new Error("请先登录");
+  let response: Response;
+  try {
+    response = await fetch(`${LIBRETV_ORIGIN}/api/account/invite`, {
+      method: "POST",
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ code: code.trim() }),
+    });
+  } catch {
+    throw new Error("请稍后再试");
+  }
+  if (response.status === 429) throw new Error("请稍后再试");
+  if (!response.ok) throw new Error("邀请码不正确");
 }
 
 

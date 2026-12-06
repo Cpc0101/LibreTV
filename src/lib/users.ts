@@ -21,8 +21,10 @@ export interface UserRecord {
   salt: string;
   hash: string;
   createdAt: number;
-  /** 年费 SKU 的到期时间（毫秒）。没有购买记录就不是会员，不发放试用。 */
+  /** 年费到期时间（毫秒）。没有购买记录就不是付费会员，不发放试用。 */
   paidUntil?: number;
+  /** 邀请码开通后可以观看，效果与已付费相同。 */
+  inviteAccess?: boolean;
   lastPaidOrderId?: string;
   pendingMerchantNo?: string;
   pendingOrderId?: string;
@@ -147,15 +149,16 @@ export function loginUser(rawPhone: string, password: string): AuthResult {
 
 const YEAR_MS = 365 * 24 * 60 * 60 * 1000;
 
-export type Membership = { memberUntil: number | null; memberActive: boolean; paid: boolean };
+export type Membership = { memberUntil: number | null; memberActive: boolean; paid: boolean; invited: boolean };
 
-/** 只有已购买的年费到期时间算会员。旧的试用 memberUntil 不能播放。 */
+/** 已付费或已使用邀请码都可以观看。旧的试用到期时间不能播放。 */
 export function membershipOf(phone: string): Membership | null {
   const record = readStore()[phone];
   if (!record) return null;
   const until = typeof record.paidUntil === 'number' ? record.paidUntil : null;
   const paid = until != null && Date.now() < until;
-  return { memberUntil: until, memberActive: paid, paid };
+  const invited = record.inviteAccess === true;
+  return { memberUntil: until, memberActive: paid || invited, paid, invited };
 }
 
 export function rememberPendingOrder(phone: string, merchantNo: string, orderId: string): boolean {
@@ -185,6 +188,38 @@ export function grantPaidYear(phone: string, orderId: string): Membership | null
     record.lastPaidOrderId = orderId;
     record.pendingMerchantNo = undefined;
     record.pendingOrderId = undefined;
+    writeStore(store);
+  }
+  return membershipOf(phone);
+}
+
+function configuredInviteCodes(): string[] {
+  return String(process.env.INVITE_CODES ?? '')
+    .split(',')
+    .map((item) => item.trim())
+    .filter((item) => item.length > 0 && item.length <= 64);
+}
+
+/** 邀请码只放在服务器环境里。对不上就拒绝，不说明服务器是否配过。 */
+export function inviteCodeAccepted(raw: string): boolean {
+  const code = String(raw ?? '').trim();
+  if (!code || code.length > 64) return false;
+  const attempt = Buffer.from(code);
+  let matched = false;
+  for (const valid of configuredInviteCodes()) {
+    const expected = Buffer.from(valid);
+    if (attempt.length === expected.length && crypto.timingSafeEqual(attempt, expected)) matched = true;
+    else crypto.timingSafeEqual(attempt, attempt);
+  }
+  return matched;
+}
+
+export function grantInvite(phone: string): Membership | null {
+  const store = readStore();
+  const record = store[phone];
+  if (!record) return null;
+  if (!record.inviteAccess) {
+    record.inviteAccess = true;
     writeStore(store);
   }
   return membershipOf(phone);
