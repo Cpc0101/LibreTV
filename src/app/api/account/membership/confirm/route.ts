@@ -25,13 +25,13 @@ export async function POST(req: Request) {
       memberActive: current?.memberActive ?? false,
       memberUntil: current?.memberUntil ?? null,
       sku: LIBRETV_YEARLY_SKU,
-      error: current?.paid ? undefined : '还没有待支付的年费订单',
+      error: current?.paid ? undefined : '您还没有支付订单',
     });
   }
   try {
     const order = await readOrder(pending.orderId);
     if (order.amountCents !== LIBRETV_YEARLY_SKU.amountCents) {
-      return NextResponse.json({ success: false, error: '订单金额和年费不一致' }, { status: 409 });
+      return NextResponse.json({ success: false, error: '这笔付款和年费金额不一致' }, { status: 409 });
     }
     if (order.paymentStatus !== 'CONFIRMED') {
       return NextResponse.json({
@@ -40,7 +40,7 @@ export async function POST(req: Request) {
         memberActive: false,
         memberUntil: current?.memberUntil ?? null,
         sku: LIBRETV_YEARLY_SKU,
-        error: '这笔年费还没有支付成功',
+        error: '您还没有支付订单',
       });
     }
     const granted = grantPaidYear(phone, order.orderId);
@@ -52,7 +52,7 @@ export async function POST(req: Request) {
       sku: LIBRETV_YEARLY_SKU,
     });
   } catch (error) {
-    const message = error instanceof PerPayError ? error.message : '无法核对订单';
+    const message = error instanceof PerPayError ? error.message : '暂时无法确认付款，请稍后再试';
     return NextResponse.json({ success: false, error: message }, { status: 502 });
   }
 }

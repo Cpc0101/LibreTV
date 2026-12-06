@@ -134,7 +134,7 @@ export function Home() {
     }
     const url = await resolvePlaybackUrl(video.playUrl);
     if (!url) {
-      setError("这部没有可播放的 m3u8");
+      setError("这部暂时不能播放");
       return;
     }
     router.push({

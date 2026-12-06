@@ -83,7 +83,7 @@ export default function SearchPage() {
     }
     const url = await resolvePlaybackUrl(video.playUrl);
     if (!url) {
-      setNotice("这部没有可播放的 m3u8");
+      setNotice("这部暂时不能播放");
       return;
     }
     router.push({ pathname: "/(auth)/player/libretv", params: { url, title: video.name } });

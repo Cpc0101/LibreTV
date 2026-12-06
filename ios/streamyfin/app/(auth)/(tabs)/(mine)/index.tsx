@@ -3,10 +3,10 @@ import { Linking, Pressable, ScrollView } from "react-native";
 import { useFocusEffect } from "expo-router";
 import { Text } from "@/components/common/Text";
 import useRouter from "@/hooks/useAppRouter";
-import { PERPAY_BUY_URL, confirmYearlyPayment, readMembership, startYearlyCheckout } from "@/utils/libretv";
+import { UNPAID_SENTENCE, confirmYearlyPayment, customerPaymentMessage, readMembership, startYearlyCheckout } from "@/utils/libretv";
 
 function paidUntilLabel(until: number | null, active: boolean) {
-  if (!active || until == null) return "还不是会员";
+  if (!active || until == null) return UNPAID_SENTENCE;
   const when = new Date(until).toLocaleString("zh-CN", {
     timeZone: "Asia/Shanghai",
     hour12: false,
@@ -53,8 +53,8 @@ export default function MinePage() {
     setError("");
     try {
       await Linking.openURL(await startYearlyCheckout());
-    } catch {
-      await Linking.openURL(PERPAY_BUY_URL);
+    } catch (e) {
+      setError(customerPaymentMessage(e instanceof Error ? e.message : UNPAID_SENTENCE));
     } finally {
       setBusy(false);
     }
@@ -67,7 +67,7 @@ export default function MinePage() {
       await confirmYearlyPayment();
       await refresh();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "还没有支付成功");
+      setError(customerPaymentMessage(e instanceof Error ? e.message : UNPAID_SENTENCE));
     } finally {
       setBusy(false);
     }
@@ -82,7 +82,7 @@ export default function MinePage() {
       <Text style={{ color: "white", fontSize: 18, marginTop: 4 }}>{phone || "—"}</Text>
       <Text style={{ color: "#aaa", marginTop: 18 }}>会员</Text>
       <Text style={{ color: "white", fontSize: 18, marginTop: 4 }}>{paidUntilLabel(until, active)}</Text>
-      <Text style={{ color: "#aaa", marginTop: 8 }}>年费 libretv-year · 19.9 元 / 365 天</Text>
+      <Text style={{ color: "#aaa", marginTop: 8 }}>年费 19.9 元 / 365 天</Text>
       {loggedIn ? null : (
         <Pressable
           onPress={() => router.replace("/login")}

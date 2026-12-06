@@ -107,6 +107,18 @@ export async function readMembership(): Promise<LibreAccount> {
   return { loggedIn: true, phone, memberActive, memberUntil };
 }
 
+
+export const UNPAID_SENTENCE = "您还没有支付订单";
+
+/** 会员和播放路径只对顾客说话，不提配置、密钥或内部编号。 */
+export function customerPaymentMessage(raw: unknown): string {
+  const text = String(raw ?? "").trim();
+  if (!text || /配置|密钥|sku|client|secret|内部|收银台|m3u8|不正确|不完整/i.test(text)) return UNPAID_SENTENCE;
+  if (/还没有|未支付|没有支付|不是会员|没有付费/.test(text)) return UNPAID_SENTENCE;
+  if (/无法|失败|无效|不一致/.test(text)) return "暂时无法完成付款，请稍后再试";
+  return text;
+}
+
 export async function startYearlyCheckout(): Promise<string> {
   const token = storage.getString("libretvToken") || "";
   const response = await fetch(`${LIBRETV_ORIGIN}/api/account/membership/checkout`, {
@@ -119,9 +131,9 @@ export async function startYearlyCheckout(): Promise<string> {
     body: "{}",
   });
   const body = (await response.json().catch(() => ({}))) as Record<string, unknown>;
-  if (!response.ok) throw new Error(String(body.error || "无法创建年费订单"));
+  if (!response.ok) throw new Error(customerPaymentMessage(body.error || UNPAID_SENTENCE));
   const url = String(body.checkoutUrl || "");
-  if (!url.startsWith("https://")) throw new Error("收银台地址无效");
+  if (!url.startsWith("https://")) throw new Error(customerPaymentMessage("收银台地址无效"));
   return url;
 }
 
@@ -137,10 +149,10 @@ export async function confirmYearlyPayment(): Promise<boolean> {
     body: "{}",
   });
   const body = (await response.json().catch(() => ({}))) as Record<string, unknown>;
-  if (!response.ok) throw new Error(String(body.error || "无法核对支付"));
+  if (!response.ok) throw new Error(customerPaymentMessage(body.error || UNPAID_SENTENCE));
   const paid = body.paid === true || body.memberActive === true;
   storage.set("libretvMember", paid ? "1" : "0");
-  if (!paid) throw new Error(String(body.error || "这笔年费还没有支付成功"));
+  if (!paid) throw new Error(customerPaymentMessage(body.error || UNPAID_SENTENCE));
   return true;
 }
 

@@ -20,8 +20,8 @@ export async function POST(req: Request) {
       sku: LIBRETV_YEARLY_SKU,
     });
   } catch (error) {
-    const message = error instanceof Error ? error.message : '无法创建订单';
-    const status = error instanceof PerPayError && message === '支付未配置' ? 503 : 502;
+    const message = error instanceof Error ? error.message : '您还没有支付订单';
+    const status = error instanceof PerPayError && message === '您还没有支付订单' ? 503 : 502;
     return NextResponse.json({ success: false, error: message }, { status });
   }
 }

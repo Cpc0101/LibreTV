@@ -10,18 +10,18 @@ function credentials(): { origin: string; clientId: string; secret: Buffer } {
   const secretText = String(process.env.PERPAY_API_SECRET ?? '').trim();
   const origin = String(process.env.PERPAY_URL ?? 'https://pay.minocc.top').trim().replace(/\/+$/, '');
   if (!/^[A-Za-z0-9][A-Za-z0-9._-]{2,63}$/.test(clientId) || !/^[A-Za-z0-9_-]{43}$/.test(secretText)) {
-    throw new PerPayError('支付未配置');
+    throw new PerPayError('您还没有支付订单');
   }
   const secret = Buffer.from(secretText, 'base64url');
-  if (secret.length !== 32) throw new PerPayError('支付未配置');
+  if (secret.length !== 32) throw new PerPayError('您还没有支付订单');
   let url: URL;
   try {
     url = new URL(origin);
   } catch {
-    throw new PerPayError('支付未配置');
+    throw new PerPayError('您还没有支付订单');
   }
   if (url.protocol !== 'https:' || url.username || url.password || url.pathname !== '/' || url.search || url.hash) {
-    throw new PerPayError('支付未配置');
+    throw new PerPayError('您还没有支付订单');
   }
   return { origin: url.origin, clientId, secret };
 }
@@ -70,7 +70,7 @@ export async function createYearlyOrder(phone: string): Promise<{ orderId: strin
   const checkout = data.checkout as { checkout_url?: string } | undefined;
   const checkoutUrl = String(checkout?.checkout_url ?? '');
   if (!UUID.test(orderId) || !checkoutUrl.startsWith('https://') || data.requested_amount_cents !== LIBRETV_YEARLY_SKU.amountCents) {
-    throw new PerPayError('收银台地址无效');
+    throw new PerPayError('您还没有支付订单');
   }
   return { orderId, merchantOrderNo, checkoutUrl };
 }

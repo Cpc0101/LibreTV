@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Linking, Pressable, View } from "react-native";
 import { Text } from "@/components/common/Text";
-import { confirmYearlyPayment, refreshSku, startYearlyCheckout } from "@/utils/libretv";
+import { UNPAID_SENTENCE, confirmYearlyPayment, customerPaymentMessage, refreshSku, startYearlyCheckout } from "@/utils/libretv";
 
 export function Purchase({ onClose, onPaid }: { onClose: () => void; onPaid: () => void }) {
   const [price, setPrice] = useState("19.9");
@@ -25,7 +25,7 @@ export function Purchase({ onClose, onPaid }: { onClose: () => void; onPaid: () 
     try {
       await Linking.openURL(await startYearlyCheckout());
     } catch (e) {
-      setError(e instanceof Error ? e.message : "无法打开收银台");
+      setError(customerPaymentMessage(e instanceof Error ? e.message : UNPAID_SENTENCE));
     } finally {
       setBusy(false);
     }
@@ -37,7 +37,7 @@ export function Purchase({ onClose, onPaid }: { onClose: () => void; onPaid: () 
     try {
       if (await confirmYearlyPayment()) onPaid();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "还没有支付成功");
+      setError(customerPaymentMessage(e instanceof Error ? e.message : UNPAID_SENTENCE));
     } finally {
       setBusy(false);
     }
@@ -59,7 +59,7 @@ export function Purchase({ onClose, onPaid }: { onClose: () => void; onPaid: () 
       <View style={{ backgroundColor: "#1c1c1f", borderRadius: 16, padding: 20 }}>
         <Text style={{ color: "white", fontSize: 22, fontWeight: "700" }}>需要年费会员</Text>
         <Text style={{ color: "#ccc", marginTop: 10, lineHeight: 22 }}>
-          {`没有付费会员不能播放。请购买 libretv-year，${price} 元 / ${days} 天。`}
+          {`${UNPAID_SENTENCE}。年费 ${price} 元 / ${days} 天，支付后可以播放。`}
         </Text>
         {error ? <Text style={{ color: "#f66", marginTop: 12 }}>{error}</Text> : null}
         <Pressable
