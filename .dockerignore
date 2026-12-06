@@ -14,6 +14,9 @@ tsconfig.tsbuildinfo
 .env*.local
 *.log
 
+# 手机客户端不参与服务端镜像
+ios
+
 # 文档与编排文件（不参与镜像构建）
 Dockerfile
 docker-compose.yml
