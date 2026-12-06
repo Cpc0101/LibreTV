@@ -1,5 +1,6 @@
-import { useRef, useState } from "react";
-import { Pressable, ScrollView, TextInput, View } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { Keyboard, Platform, Pressable, ScrollView, TextInput, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text } from "@/components/common/Text";
 import { Purchase } from "@/components/home/Purchase";
 import { Poster } from "@/components/libretv/Poster";
@@ -16,6 +17,18 @@ import { storage } from "@/utils/mmkv";
 
 export default function SearchPage() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
+  const [keyboard, setKeyboard] = useState(0);
+  useEffect(() => {
+    const showEvent = Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow";
+    const hideEvent = Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide";
+    const show = Keyboard.addListener(showEvent, (event) => setKeyboard(event.endCoordinates.height));
+    const hide = Keyboard.addListener(hideEvent, () => setKeyboard(0));
+    return () => {
+      show.remove();
+      hide.remove();
+    };
+  }, []);
   const [keyword, setKeyword] = useState("");
   const [results, setResults] = useState<LibreVideo[]>([]);
   const [busy, setBusy] = useState(false);
@@ -90,24 +103,25 @@ export default function SearchPage() {
   };
 
   return (
-    <View style={{ flex: 1, backgroundColor: "#0e0e10" }}>
-    <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, paddingTop: 72 }}>
-      <TextInput
-        value={keyword}
-        onChangeText={setKeyword}
-        onSubmitEditing={search}
-        placeholder="搜片名"
-        placeholderTextColor="#777"
-        returnKeyType="search"
-        style={{ backgroundColor: "#1c1c1f", color: "white", borderRadius: 12, padding: 14 }}
-      />
-      <Pressable
-        onPress={search}
-        style={{ marginTop: 12, backgroundColor: "#fff", borderRadius: 12, paddingVertical: 12, alignItems: "center" }}
-      >
-        <Text style={{ color: "#111", fontWeight: "700" }}>{busy ? "查询中…" : "搜索"}</Text>
-      </Pressable>
-      <Text style={{ color: queried && !results.length && !busy ? "#f66" : "#aaa", marginVertical: 12 }}>{notice}</Text>
+    <View style={{ flex: 1, backgroundColor: "#0e0e10", paddingTop: insets.top + 8, paddingBottom: keyboard }}>
+    <Text style={{ color: "white", fontSize: 28, fontWeight: "700", marginHorizontal: 16 }}>搜索</Text>
+    <TextInput
+      value={keyword}
+      onChangeText={setKeyword}
+      onSubmitEditing={search}
+      placeholder="搜片名"
+      placeholderTextColor="#777"
+      returnKeyType="search"
+      style={{ marginHorizontal: 16, marginTop: 12, backgroundColor: "#1c1c1f", color: "white", borderRadius: 12, padding: 14 }}
+    />
+    <Pressable
+      onPress={search}
+      style={{ marginHorizontal: 16, marginTop: 12, backgroundColor: "#fff", borderRadius: 12, paddingVertical: 12, alignItems: "center" }}
+    >
+      <Text style={{ color: "#111", fontWeight: "700" }}>{busy ? "查询中…" : "搜索"}</Text>
+    </Pressable>
+    <Text style={{ color: queried && !results.length && !busy ? "#f66" : "#aaa", marginHorizontal: 16, marginVertical: 12 }}>{notice}</Text>
+    <ScrollView style={{ flex: 1 }} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 24 }}>
       <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
         {results.map((video) => (
           <Poster

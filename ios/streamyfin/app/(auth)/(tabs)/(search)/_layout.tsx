@@ -14,11 +14,7 @@ export default function SearchLayout() {
       <Stack.Screen
         name='index'
         options={{
-          headerShown: !Platform.isTV,
-          headerTitle: t("tabs.search"),
-          headerBlurEffect: "none",
-          headerTransparent: Platform.OS === "ios",
-          headerShadowVisible: false,
+          headerShown: false,
         }}
       />
       {Object.entries(nestedTabPageScreenOptions).map(([name, options]) => (

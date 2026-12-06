@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { RefreshControl, ScrollView, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text } from "@/components/common/Text";
 import { Purchase } from "@/components/home/Purchase";
 import { Poster } from "@/components/libretv/Poster";
@@ -71,6 +72,7 @@ function SourceRow({
 
 export function Home() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const [rails, setRails] = useState<Rail[]>([]);
   const [status, setStatus] = useState("正在读取播放源");
   const [error, setError] = useState("");
@@ -144,23 +146,23 @@ export function Home() {
   };
 
   return (
-    <View style={{ flex: 1, backgroundColor: "#0e0e10" }}>
+    <View style={{ flex: 1, backgroundColor: "#0e0e10", paddingTop: insets.top + 8 }}>
+    <Text style={{ color: "white", fontSize: 28, fontWeight: "700", marginHorizontal: 16 }}>
+      MinoTV
+    </Text>
+    <Text style={{ color: "#aaa", marginHorizontal: 16, marginBottom: 12 }}>
+      {visibleRails ? `全部片源 · ${visibleRails}` : status}
+    </Text>
+    {error ? (
+      <Text style={{ color: "#f66", marginHorizontal: 16, marginBottom: 8 }}>{error}</Text>
+    ) : null}
     <ScrollView
       style={{ flex: 1 }}
       refreshControl={
         <RefreshControl refreshing={false} onRefresh={() => load(true)} />
       }
-      contentContainerStyle={{ paddingTop: 64, paddingBottom: 40 }}
+      contentContainerStyle={{ paddingBottom: insets.bottom + 88 }}
     >
-      <Text style={{ color: "white", fontSize: 28, fontWeight: "700", marginHorizontal: 16 }}>
-        MinoTV
-      </Text>
-      <Text style={{ color: "#aaa", marginHorizontal: 16, marginBottom: 16 }}>
-        {visibleRails ? `全部片源 · ${visibleRails}` : status}
-      </Text>
-      {error ? (
-        <Text style={{ color: "#f66", marginHorizontal: 16, marginBottom: 8 }}>{error}</Text>
-      ) : null}
       {rails.map((rail) => (
         <SourceRow key={rail.source.key} rail={rail} onOpen={open} onVisible={noteRail} />
       ))}
