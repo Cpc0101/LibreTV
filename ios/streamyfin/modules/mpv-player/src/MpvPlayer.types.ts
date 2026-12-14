@@ -56,6 +56,10 @@ export type NativeLogEventPayload = {
 
 export type VideoSource = {
   url: string;
+  /** App-generated local HLS manifest with validated HTTP(S) segment URLs. */
+  localHlsManifest?: boolean;
+  /** Open a fresh HTTP connection for each HLS segment. */
+  disableHlsConnectionReuse?: boolean;
   headers?: Record<string, string>;
   externalSubtitles?: string[];
   startPosition?: number;

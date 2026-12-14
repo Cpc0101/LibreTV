@@ -43,7 +43,12 @@ const sourceFiles = (dir: string): string[] =>
     return SOURCE_FILE.test(entry.name) ? [path] : [];
   });
 
+const config = JSON.parse(readFileSync(join(root, "app.json"), "utf8"));
+const fontPlugin = config.expo.plugins.find((plugin: unknown) => Array.isArray(plugin) && plugin[0] === "expo-font");
+const configuredFonts: string[] = fontPlugin?.[1]?.ios?.fonts ?? [];
+
 const requiredAssets = [
+  ...configuredFonts.map((font: string) => font.replace(/^\.\//, "")),
   ...new Set(
     SOURCE_DIRS.flatMap((dir) => sourceFiles(join(root, dir))).flatMap((file) =>
       [...readFileSync(file, "utf8").matchAll(ASSET_REQUIRE)].map(
@@ -75,7 +80,9 @@ const droppedByEas = (file: string): boolean =>
 
 describe("assets required by the JS bundle survive an EAS build", () => {
   test("the scan finds the assets it is meant to guard", () => {
-    expect(requiredAssets).toContain("assets/sample_subtitled.mp4");
+    expect(configuredFonts).toHaveLength(4);
+    expect(requiredAssets).toContain("assets/fonts/subtitles/NotoSansCJKsc-Regular.otf");
+    expect(requiredAssets).not.toContain("assets/sample_subtitled.mp4");
   });
 
   test("every required asset exists", () => {

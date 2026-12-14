@@ -1,4 +1,3 @@
-import * as Sentry from "@sentry/react-native";
 import { useQuery } from "@tanstack/react-query";
 import { isAxiosError } from "axios";
 import { useFocusEffect } from "expo-router";
@@ -20,7 +19,6 @@ import {
   isErrorReported,
   isExpectedError,
   isPlainObject,
-  isStaleIdError,
   markErrorReported,
 } from "./errors";
 import { admitHttpFailure } from "./httpFailureGate";
@@ -29,12 +27,6 @@ import { type LogLevel, readFromLog, storeLogEntry } from "./logStorage";
 export type { LogLevel };
 export { readFromLog };
 
-const SENTRY_BREADCRUMB_LEVELS: Record<LogLevel, Sentry.SeverityLevel> = {
-  INFO: "info",
-  WARN: "warning",
-  ERROR: "error",
-  DEBUG: "debug",
-};
 
 const LogContext = createContext<ReturnType<typeof useLogProvider> | null>(
   null,
@@ -69,11 +61,6 @@ function useLogProvider() {
 // trail leading up to them. `data` stays local: it can hold raw URLs and
 // payloads the URL scrubber wouldn't reach (hosts without a scheme, tokens).
 const appendLogEntry = (level: LogLevel, message: string, data?: any) => {
-  Sentry.addBreadcrumb({
-    category: "app.log",
-    level: SENTRY_BREADCRUMB_LEVELS[level],
-    message,
-  });
 
   storeLogEntry(level, message, data);
 };
@@ -210,8 +197,7 @@ export const logAndCaptureError = (
   if (
     isExpectedError(error) ||
     isAbortLikeError(error) ||
-    isEnvironmentError(error) ||
-    isStaleIdError(error)
+    isEnvironmentError(error)
   ) {
     return;
   }
@@ -246,39 +232,7 @@ export const logAndCaptureError = (
       reportedNativeFailures.add(key);
     }
   }
-  Sentry.withScope((scope) => {
-    if (context) {
-      scope.setContext("details", context);
-    }
-    if (http) {
-      // An AxiosError's stack has no app frames (it is built inside axios),
-      // so left to Sentry every HTTP failure in the app lands in ONE issue.
-      // Group by what actually separates them: which call failed, to which
-      // route, with which status.
-      scope.setContext("http", http);
-      scope.setContext("http_response", describeHttpResponse(error) ?? null);
-      scope.setFingerprint([
-        message,
-        http.method,
-        http.path,
-        String(http.status),
-      ]);
-    }
-    if (error instanceof Error) {
-      scope.setExtra("log_message", message);
-      Sentry.captureException(error);
-    } else {
-      // Non-Error values (native event strings, rejected payloads) get
-      // wrapped in a synthetic Error whose stack points here, so group by
-      // log message + detail instead: one issue per distinct failure, not
-      // one blob per call site. (Fingerprints are scrubbed like the rest of
-      // the event, so URLs in the detail don't fragment grouping.)
-      scope.setFingerprint(nativeDetail ? [message, nativeDetail] : [message]);
-      Sentry.captureException(
-        new Error(nativeDetail ? `${message}: ${nativeDetail}` : message),
-      );
-    }
-  });
+
 };
 
 export const writeInfoLog = (message: string, data?: any) =>

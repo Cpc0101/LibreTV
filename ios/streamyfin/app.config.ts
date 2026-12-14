@@ -47,39 +47,7 @@ const buildMeta = {
 };
 
 export default ({ config }: ConfigContext): ExpoConfig => {
-  if (process.env.EXPO_TV !== "1") {
-    config.plugins?.push("expo-background-task");
-
-    // F007D354 is Jellyfin's own Cast receiver: unlike the default Google
-    // receiver it authenticates against the server and reports playback, so a
-    // cast shows up in the dashboard and in the user's watch history. The
-    // native module configures the Cast SDK itself; the plugin only writes
-    // what the module reads at launch.
-    config.plugins?.push([
-      "./plugins/withCast.ts",
-      { receiverAppId: "F007D354" },
-    ]);
-
-    config.plugins?.push([
-      "expo-camera",
-      {
-        cameraPermission:
-          "Allow Streamyfin to access the camera to scan QR codes for TV login.",
-      },
-    ]);
-  }
-
-  // Sentry source-map/dSYM upload needs SENTRY_AUTH_TOKEN; without it the
-  // injected build phases fail Release builds outright. Disable upload unless
-  // the token is present (EAS secret / CI env), so it self-enables with it.
-  for (const plugin of config.plugins ?? []) {
-    if (Array.isArray(plugin) && plugin[0] === "@sentry/react-native/expo") {
-      plugin[1] = {
-        ...plugin[1],
-        disableAutoUpload: !process.env.SENTRY_AUTH_TOKEN,
-      };
-    }
-  }
+  config.plugins?.push(["./plugins/withCast.ts", { receiverAppId: "F007D354" }]);
 
   // Only override googleServicesFile if env var is set
   const androidConfig: { googleServicesFile?: string } = {};

@@ -1,0 +1,15 @@
+[
+  "app/(auth)/(tabs)/(home)/_layout.tsx",
+  "app/(auth)/(tabs)/(home)/index.tsx",
+  "app/(auth)/(tabs)/(mine)/_layout.tsx",
+  "app/(auth)/(tabs)/(mine)/index.tsx",
+  "app/(auth)/(tabs)/(search)/_layout.tsx",
+  "app/(auth)/(tabs)/(search)/index.tsx",
+  "app/(auth)/(tabs)/_layout.tsx",
+  "app/(auth)/(tabs)/index.tsx",
+  "app/(auth)/player/_layout.tsx",
+  "app/(auth)/player/libretv.tsx",
+  "app/+not-found.tsx",
+  "app/_layout.tsx",
+  "app/login.tsx"
+]

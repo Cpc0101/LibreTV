@@ -1,4 +1,3 @@
-import * as Sentry from "@sentry/react-native";
 import type { ErrorBoundaryProps } from "expo-router";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -16,7 +15,7 @@ export function RouteErrorBoundary({ error, retry }: ErrorBoundaryProps) {
   const [focused, setFocused] = useState(false);
 
   useEffect(() => {
-    Sentry.captureException(error);
+    console.error("Route render failed", error);
   }, [error]);
 
   return (

@@ -1,150 +1,233 @@
-import { useCallback, useState } from "react";
-import { Linking, Pressable, ScrollView, TextInput } from "react-native";
 import { useFocusEffect } from "expo-router";
+import { useCallback, useState } from "react";
+import {
+  ActivityIndicator,
+  Linking,
+  Pressable,
+  ScrollView,
+  TextInput,
+  View,
+} from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Text } from "@/components/common/Text";
 import useRouter from "@/hooks/useAppRouter";
-import { UNPAID_SENTENCE, confirmYearlyPayment, customerPaymentMessage, readMembership, redeemInviteCode, startYearlyCheckout } from "@/utils/libretv";
-
-function accessLabel(until: number | null, active: boolean) {
-  if (active && until != null) {
-    const when = new Date(until).toLocaleString("zh-CN", {
-      timeZone: "Asia/Shanghai",
-      hour12: false,
-    });
-    return `已购买至 ${when}`;
-  }
-  if (active) return "可以观看";
-  return UNPAID_SENTENCE;
-}
+import {
+  confirmYearlyPayment,
+  customerPaymentMessage,
+  type LibreAccount,
+  readMembership,
+  redeemInviteCode,
+  startYearlyCheckout,
+} from "@/utils/libretv";
 
 export default function MinePage() {
   const router = useRouter();
-  const [loggedIn, setLoggedIn] = useState(false);
-  const [phone, setPhone] = useState("");
-  const [active, setActive] = useState(false);
-  const [until, setUntil] = useState<number | null>(null);
+  const insets = useSafeAreaInsets();
+  const [account, setAccount] = useState<LibreAccount | null>(null);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [invite, setInvite] = useState("");
-  const [inviteError, setInviteError] = useState("");
+  const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
-
-  useFocusEffect(useCallback(() => {
-    let alive = true;
-    readMembership().then((account) => {
-      if (!alive) return;
-      setLoggedIn(account.loggedIn);
-      setPhone(account.phone);
-      setActive(account.memberActive);
-      setUntil(account.memberUntil);
-    });
-    return () => {
-      alive = false;
-    };
-  }, []));
-
-  const refresh = () => readMembership().then((account) => {
-    setLoggedIn(account.loggedIn);
-    setPhone(account.phone);
-    setActive(account.memberActive);
-    setUntil(account.memberUntil);
-  });
-
-  const buy = async () => {
-    if (!loggedIn) {
-      router.replace("/login");
-      return;
-    }
+  const refresh = useCallback(
+    async () => setAccount(await readMembership()),
+    [],
+  );
+  useFocusEffect(
+    useCallback(() => {
+      let alive = true;
+      setLoading(true);
+      setError("");
+      readMembership()
+        .then((next) => {
+          if (alive) setAccount(next);
+        })
+        .catch((e) => {
+          if (alive)
+            setError(e instanceof Error ? e.message : "账户加载失败，请重试");
+        })
+        .finally(() => {
+          if (alive) setLoading(false);
+        });
+      return () => {
+        alive = false;
+      };
+    }, []),
+  );
+  const action = async (work: () => Promise<unknown>) => {
+    if (busy) return;
     setBusy(true);
     setError("");
+    setMessage("");
     try {
-      await Linking.openURL(await startYearlyCheckout());
+      await work();
     } catch (e) {
-      setError(customerPaymentMessage(e instanceof Error ? e.message : UNPAID_SENTENCE));
+      setError(e instanceof Error ? e.message : "操作未完成，请重试");
     } finally {
       setBusy(false);
     }
   };
-
-  const confirmPaid = async () => {
-    setBusy(true);
-    setError("");
-    try {
-      await confirmYearlyPayment();
-      await refresh();
-    } catch (e) {
-      setError(customerPaymentMessage(e instanceof Error ? e.message : UNPAID_SENTENCE));
-    } finally {
-      setBusy(false);
-    }
+  const buttonStyle = {
+    marginTop: 12,
+    backgroundColor: "#3b2b54",
+    borderRadius: 12,
+    paddingVertical: 14,
+    alignItems: "center" as const,
+    minHeight: 48,
   };
-
   return (
-    <ScrollView style={{ flex: 1, backgroundColor: "#0e0e10" }} contentContainerStyle={{ padding: 16, paddingTop: 72 }}>
-      <Text style={{ color: "white", fontSize: 28, fontWeight: "700" }}>MinoTV</Text>
-      <Text style={{ color: "#aaa", marginTop: 18 }}>登录状态</Text>
-      <Text style={{ color: "white", fontSize: 18, marginTop: 4 }}>{loggedIn ? "已登录" : "未登录"}</Text>
-      <Text style={{ color: "#aaa", marginTop: 18 }}>账号</Text>
-      <Text style={{ color: "white", fontSize: 18, marginTop: 4 }}>{phone || "—"}</Text>
-      <Text style={{ color: "#aaa", marginTop: 18 }}>会员</Text>
-      <Text style={{ color: "white", fontSize: 18, marginTop: 4 }}>{accessLabel(until, active)}</Text>
-      <Text style={{ color: "#aaa", marginTop: 8 }}>年费 19.9 元 / 365 天</Text>
-      {loggedIn ? null : (
+    <ScrollView
+      style={{ flex: 1, backgroundColor: "#0e0e10" }}
+      keyboardShouldPersistTaps='handled'
+      contentContainerStyle={{
+        padding: 20,
+        paddingTop: insets.top + 12,
+        paddingBottom: 32,
+      }}
+    >
+      <Text style={{ color: "white", fontSize: 28, fontWeight: "700" }}>
+        我的
+      </Text>
+      <View
+        style={{
+          marginTop: 24,
+          padding: 18,
+          borderRadius: 16,
+          backgroundColor: "#1c1c23",
+        }}
+      >
+        <Text style={{ color: "white", fontSize: 18, fontWeight: "600" }}>
+          {account?.phone || "未登录"}
+        </Text>
+        <Text style={{ color: "#b7a3d3", marginTop: 10, lineHeight: 22 }}>
+          {loading
+            ? "正在核对观看权限…"
+            : account?.memberActive
+              ? account.invited
+                ? "邀请码已激活 · 可以免费观看"
+                : "已开通观看权限"
+              : "找我领取邀请码，激活后即可免费观看"}
+        </Text>
+        {loading ? (
+          <ActivityIndicator color='#c9a0ff' style={{ marginTop: 12 }} />
+        ) : null}
+      </View>
+      {!account?.loggedIn && !loading ? (
         <Pressable
-          onPress={() => router.replace("/login")}
-          style={{ marginTop: 20, backgroundColor: "#1c1c1f", borderRadius: 12, paddingVertical: 14, alignItems: "center" }}
+          accessibilityRole='button'
+          onPress={() => router.push("/login")}
+          style={buttonStyle}
         >
-          <Text style={{ color: "white", fontWeight: "700" }}>去登录</Text>
+          <Text style={{ color: "white", fontWeight: "700" }}>登录 / 注册</Text>
         </Pressable>
-      )}
-      {error ? <Text style={{ color: "#f66", marginTop: 12 }}>{error}</Text> : null}
-      <Pressable
-        onPress={buy}
-        disabled={busy}
-        style={{ marginTop: 20, backgroundColor: "#fff", borderRadius: 12, paddingVertical: 14, alignItems: "center" }}
-      >
-        <Text style={{ color: "#111", fontWeight: "700" }}>{busy ? "请稍候…" : "购买年费会员 19.9 元 / 365 天"}</Text>
-      </Pressable>
-      <Pressable
-        onPress={confirmPaid}
-        disabled={busy}
-        style={{ marginTop: 10, borderRadius: 12, paddingVertical: 14, alignItems: "center", borderWidth: 1, borderColor: "#555" }}
-      >
-        <Text style={{ color: "white" }}>我已完成支付</Text>
-      </Pressable>
-      {loggedIn ? (
+      ) : null}
+      {error ? (
+        <Text style={{ color: "#ffb1a8", marginTop: 16 }}>{error}</Text>
+      ) : null}
+      {message ? (
+        <Text style={{ color: "#a4e0b7", marginTop: 16 }}>{message}</Text>
+      ) : null}
+      {!loading && account?.loggedIn && !account.memberActive ? (
         <>
-          <Text style={{ color: "#aaa", marginTop: 28 }}>邀请码</Text>
+          <Text
+            style={{
+              color: "white",
+              fontSize: 18,
+              fontWeight: "600",
+              marginTop: 24,
+            }}
+          >
+            免费邀请码
+          </Text>
+          <Text style={{ color: "#aaa", marginTop: 8 }}>
+            输入领取的邀请码，立即激活观看权限
+          </Text>
           <TextInput
+            accessibilityLabel='邀请码'
             value={invite}
             onChangeText={setInvite}
-            autoCapitalize="characters"
+            autoCapitalize='characters'
             autoCorrect={false}
-            placeholder="请输入邀请码"
-            placeholderTextColor="#777"
-            style={{ marginTop: 8, backgroundColor: "#1c1c1f", color: "white", borderRadius: 12, padding: 14 }}
-          />
-          {inviteError ? <Text style={{ color: "#f66", marginTop: 12 }}>{inviteError}</Text> : null}
-          <Pressable
-            onPress={async () => {
-              setBusy(true);
-              setInviteError("");
-              try {
-                await redeemInviteCode(invite);
-                setInvite("");
-                await refresh();
-              } catch (e) {
-                const message = e instanceof Error ? e.message : "";
-                setInviteError(message === "请稍后再试" || message === "请先登录" ? message : "邀请码不正确");
-              } finally {
-                setBusy(false);
-              }
+            placeholder='请输入邀请码'
+            placeholderTextColor='#777'
+            returnKeyType='done'
+            style={{
+              marginTop: 12,
+              backgroundColor: "#1c1c23",
+              color: "white",
+              borderRadius: 12,
+              padding: 14,
             }}
-            disabled={busy}
-            style={{ marginTop: 10, borderRadius: 12, paddingVertical: 14, alignItems: "center", borderWidth: 1, borderColor: "#555" }}
+          />
+          <Pressable
+            accessibilityRole='button'
+            disabled={busy || !invite.trim()}
+            onPress={() =>
+              void action(async () => {
+                await redeemInviteCode(invite);
+                await refresh();
+                setInvite("");
+                setMessage("邀请码已激活，可以去选片啦");
+              })
+            }
+            style={[buttonStyle, { opacity: busy || !invite.trim() ? 0.5 : 1 }]}
           >
-            <Text style={{ color: "white" }}>{busy ? "请稍候…" : "使用邀请码"}</Text>
+            <Text style={{ color: "white", fontWeight: "700" }}>
+              {busy ? "正在激活…" : "激活邀请码"}
+            </Text>
           </Pressable>
         </>
+      ) : null}
+      {account?.loggedIn && !account.memberActive ? (
+        <>
+          <Text style={{ color: "#888", marginTop: 28 }}>
+            没有邀请码？也可以购买年费会员：19.9 元 / 365 天
+          </Text>
+          <Pressable
+            accessibilityRole='button'
+            disabled={busy}
+            style={[buttonStyle, { backgroundColor: "#1c1c23" }]}
+            onPress={() =>
+              void action(async () => {
+                try {
+                  await Linking.openURL(await startYearlyCheckout());
+                } catch (e) {
+                  throw new Error(
+                    customerPaymentMessage(e instanceof Error ? e.message : ""),
+                  );
+                }
+              })
+            }
+          >
+            <Text style={{ color: "#bbb" }}>购买年费会员</Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole='button'
+            disabled={busy}
+            style={[buttonStyle, { backgroundColor: "#1c1c23" }]}
+            onPress={() =>
+              void action(async () => {
+                await confirmYearlyPayment();
+                await refresh();
+                setMessage("观看权限已更新");
+              })
+            }
+          >
+            <Text style={{ color: "#bbb" }}>我已完成支付，刷新权限</Text>
+          </Pressable>
+        </>
+      ) : null}
+      {!loading ? (
+        <Pressable
+          accessibilityRole='button'
+          disabled={busy}
+          onPress={() => void action(refresh)}
+          style={{ paddingVertical: 16, marginTop: 12 }}
+        >
+          <Text style={{ color: "#aaa", textAlign: "center" }}>
+            刷新账户状态
+          </Text>
+        </Pressable>
       ) : null}
     </ScrollView>
   );

@@ -104,3 +104,9 @@ e2e/**/__pycache__/
 # state, config and logs out of git until the folder is deleted.
 e2e/syncplay/.state/
 e2e/syncplay/artifacts/
+
+# Local Expo modules are source, not generated platform projects.
+!modules/*/ios/
+!modules/*/ios/**
+
+/build/

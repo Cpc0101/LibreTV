@@ -2,14 +2,9 @@
 // this module loads, and nothing else this file imports adds that method.
 import "@/augmentations/mmkv";
 import {
-  type BaseItemKind,
   type CultureDto,
-  type ItemFilter,
-  type ItemSortBy,
-  type SortOrder,
   SubtitlePlaybackMode,
-} from "@jellyfin/sdk/lib/generated-client";
-import { isAxiosError } from "axios";
+} from "@/utils/videoPreferences";
 import { atom, useAtom, useAtomValue, useStore } from "jotai";
 import { useCallback, useEffect } from "react";
 import { Platform } from "react-native";
@@ -18,10 +13,6 @@ import {
   DETECTED_BITRATE_RATIO,
   IN_NETWORK_MIN_BITRATE,
 } from "@/constants/Bitrate";
-import {
-  DEFAULT_MUSIC_NORMALIZATION_MODE,
-  type MusicNormalizationMode,
-} from "@/constants/Music";
 import type { Bitrate } from "@/constants/Playback";
 import { REDACTED_PLACEHOLDER } from "@/constants/Privacy";
 import {
@@ -29,9 +20,7 @@ import {
   type StillWatchingPreset,
 } from "@/constants/StillWatching";
 import * as ScreenOrientation from "@/packages/expo-screen-orientation";
-import { apiAtom } from "@/utils/atoms/api";
 import { AUTO_BITRATE, PLAYBACK_BITRATES } from "@/utils/bitrate";
-import { isExpectedError } from "@/utils/errors";
 import { logAndCaptureError, writeInfoLog } from "@/utils/log";
 import {
   coerceStillWatchingPreset,
@@ -119,44 +108,6 @@ export type DefaultLanguageOption = {
   label: string;
 };
 
-export type Home = {
-  sections: Array<HomeSection>;
-};
-
-export type HomeSection = {
-  title?: string;
-  orientation?: "horizontal" | "vertical";
-  items?: HomeSectionItemResolver;
-  nextUp?: HomeSectionNextUpResolver;
-  latest?: HomeSectionLatestResolver;
-  custom?: HomeSectionCustomEndpointResolver;
-};
-
-export type HomeSectionItemResolver = {
-  title?: string;
-  sortBy?: Array<ItemSortBy>;
-  sortOrder?: Array<SortOrder>;
-  includeItemTypes?: Array<BaseItemKind>;
-  genres?: Array<string>;
-  parentId?: string;
-  limit?: number;
-  filters?: Array<ItemFilter>;
-};
-
-export type HomeSectionCustomEndpointResolver = {
-  title?: string;
-  endpoint: string;
-  headers?: any;
-  query?: any;
-};
-
-export type HomeSectionNextUpResolver = {
-  parentId?: string;
-  limit?: number;
-  enableResumable?: boolean;
-  enableRewatching?: boolean;
-};
-
 const isFiniteNumber = (value: unknown): value is number =>
   typeof value === "number" && Number.isFinite(value);
 
@@ -204,14 +155,6 @@ const normalizePluginValue = (
     }
   }
   return value;
-};
-
-export type HomeSectionLatestResolver = {
-  parentId?: string;
-  limit?: number;
-  groupItems?: boolean;
-  isPlayed?: boolean;
-  includeItemTypes?: Array<BaseItemKind>;
 };
 
 // Video player enum. MPV is the universal default; ExoPlayer is an
@@ -417,7 +360,6 @@ export type HomeHeroSection = "continueWatching" | "nextUp" | "recentlyAdded";
 export type HomeHeroMediaType = "movie" | "tv";
 
 export type Settings = {
-  home?: Home | null;
   deviceProfile?: "Expo" | "Native" | "Old";
   mediaListCollectionIds?: string[];
   preferedLanguage?: string;
@@ -555,18 +497,9 @@ export type Settings = {
   showHeroCarousel: boolean;
   tvTypographyScale: TVTypographyScale;
   showSeriesPosterOnEpisode: boolean;
-  tvThemeMusicEnabled: boolean;
   // Appearance
   hideRemoteSessionButton: boolean;
   hideWatchlistsTab: boolean;
-  // Audio look-ahead caching
-  audioLookaheadEnabled: boolean;
-  audioLookaheadCount: number;
-  audioMaxCacheSizeMB: number;
-  // Music playback
-  preferLocalAudio: boolean;
-  /** Evens out loudness between music tracks with the server's gains. */
-  musicNormalizationMode: MusicNormalizationMode;
   // Audio transcoding mode
   audioTranscodeMode: AudioTranscodeMode;
   // Optional third-party lookups. Both call a service directly from the client
@@ -634,7 +567,6 @@ const withoutSignIns = (
 };
 
 export const defaultValues: Settings = {
-  home: null,
   deviceProfile: "Expo",
   mediaListCollectionIds: [],
   preferedLanguage: undefined,
@@ -740,17 +672,9 @@ export const defaultValues: Settings = {
   showHeroCarousel: true,
   tvTypographyScale: TVTypographyScale.Default,
   showSeriesPosterOnEpisode: false,
-  tvThemeMusicEnabled: true,
   // Appearance
   hideRemoteSessionButton: false,
   hideWatchlistsTab: false,
-  // Audio look-ahead caching defaults
-  audioLookaheadEnabled: true,
-  audioLookaheadCount: 1,
-  audioMaxCacheSizeMB: 500,
-  // Music playback
-  preferLocalAudio: true,
-  musicNormalizationMode: DEFAULT_MUSIC_NORMALIZATION_MODE,
   // Audio transcoding mode
   audioTranscodeMode: AudioTranscodeMode.Auto,
   // Optional third-party lookups
@@ -1092,87 +1016,6 @@ export const useSettings = () => {
     setPluginSettings(withoutSignIns(jotaiStore.get(pluginSettingsAtom)));
   }, [jotaiStore, setPluginSettings]);
 
-  const refreshStreamyfinPluginSettings = useCallback(
-    async ({ atSignIn = false }: { atSignIn?: boolean } = {}) => {
-      // Read when called, not when rendered: a sign-in sets the new api and
-      // refreshes straight away, before a render hands this callback the new
-      // one.
-      const api = jotaiStore.get(apiAtom);
-      if (!api) {
-        return;
-      }
-      // The answer belongs to the session that asked. A sign-out or an account
-      // switch while it was on its way has moved on, and writing it now would
-      // hand the previous user's settings, credentials included, to the next.
-      // Compared by session rather than by object: the same session's api is
-      // rebuilt at launch, once the stored session is read back, and when the
-      // network changes the server's address, and its answer is still its own.
-      const stillCurrent = () => {
-        const current = jotaiStore.get(apiAtom);
-        return !!current && current.accessToken === api.accessToken;
-      };
-      let newPluginSettings: PluginLockableSettings | undefined;
-      try {
-        newPluginSettings = await fetchPluginSettings(api);
-      } catch (error) {
-        // No answer about the plugin, so what is stored stands. This runs on
-        // every return to the foreground, where a request fails for no better
-        // reason than the network not being back yet, and clearing here
-        // dropped the admin's locks and the tabs the plugin turns on until a
-        // later refresh got through.
-        //
-        // An HTTP failure is the server's or the network's and is left quiet,
-        // and so is an answer that is not the plugin's, which the transport
-        // marks expected: something in front of the server sent it. Anything
-        // else broke while reading an answer that did arrive, and would
-        // otherwise fail the same way on every refresh without a trace.
-        if (!isAxiosError(error) && !isExpectedError(error)) {
-          logAndCaptureError("Refreshing plugin settings failed", error);
-        }
-        // Except at a sign-in: what is stored is then the previous account's,
-        // kept only until this answer.
-        if (atSignIn && stillCurrent()) {
-          setPluginSettings(undefined);
-        }
-        return undefined;
-      }
-      if (!stillCurrent()) {
-        return undefined;
-      }
-      setPluginSettings(newPluginSettings);
-
-      // Write against the atom's value at apply time, not the hook's render
-      // snapshot: this runs while the user can be changing settings (the intro
-      // sheet is up during first-run login), and a merge built from the
-      // snapshot resurrected whatever the user had just overwritten.
-      if (newPluginSettings) {
-        setSettings((currentSettings) => {
-          if (!currentSettings) return currentSettings;
-
-          const applied = loadAppliedPluginDefaults();
-          const result = pluginRefreshOverlay(
-            newPluginSettings,
-            applied,
-            normalizePluginValue,
-          );
-          if (!result) return currentSettings;
-
-          const newSettings = {
-            ...defaultValues,
-            ...currentSettings,
-            ...result.overlay,
-          } as Settings;
-          saveSettings(newSettings);
-          storage.setAny(PLUGIN_APPLIED_DEFAULTS_KEY, result.applied);
-          return newSettings;
-        });
-      }
-
-      return newPluginSettings;
-    },
-    [jotaiStore, setPluginSettings, setSettings],
-  );
-
   const updateSettings = (update: Partial<Settings>) => {
     // Admin-locked settings are enforced at write time too: a control that
     // isn't disabled in the UI must not persist a value the admin pinned.
@@ -1215,6 +1058,5 @@ export const useSettings = () => {
     pluginSettings,
     setPluginSettings,
     forgetPluginSignIns,
-    refreshStreamyfinPluginSettings,
   };
 };

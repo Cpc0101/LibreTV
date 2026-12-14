@@ -5,10 +5,15 @@
     "jsx": "react-jsx",
     "jsxImportSource": "react",
     "paths": {
-      "@/*": ["./*"]
+      "@/*": [
+        "./*"
+      ]
     },
-    // TS 6.0: "types" now defaults to [] (no auto-inclusion of node_modules/@types)
-    "types": ["node", "bun", "jest"],
+    "types": [
+      "node",
+      "bun",
+      "jest"
+    ],
     "incremental": true,
     "tsBuildInfoFile": ".tsbuildinfo",
     "skipLibCheck": true,
@@ -22,24 +27,26 @@
   },
   "include": [
     "app/**/*",
-    "assets/**/*",
     "components/**/*",
-    "constants/**/*",
-    "e2e/**/*",
     "hooks/**/*",
+    "providers/**/*",
+    "utils/**/*",
+    "constants/**/*",
+    "augmentations/**/*",
     "modules/**/*",
     "packages/**/*",
-    "patches/**/*",
     "plugins/**/*",
-    "providers/**/*",
-    "scripts/**/*",
-    "test-utils/**/*",
-    "utils/**/*",
     "translations/**/*",
-    "*.ts",
-    "*.tsx",
-    ".expo/types/**/*.ts",
-    "expo-env.d.ts"
+    "i18n.ts",
+    "index.ts",
+    "app.config.ts",
+    "types.d.ts",
+    "expo-env.d.ts",
+    "nativewind-env.d.ts"
   ],
-  "exclude": ["node_modules", "babel.config.js", "metro.config.js"]
+  "exclude": [
+    "node_modules",
+    "**/*.test.*",
+    "**/tests/**"
+  ]
 }

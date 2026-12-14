@@ -13,7 +13,7 @@ export default function NotFoundScreen() {
       <Stack.Screen options={{ title: t("home.oops") }} />
       <ThemedView style={styles.container}>
         <ThemedText type='title'>{t("not_found.title")}</ThemedText>
-        <Link href={"/home"} style={styles.link}>
+        <Link href={"/(auth)/(tabs)/(home)"} style={styles.link}>
           <ThemedText type='link'>{t("not_found.go_home")}</ThemedText>
         </Link>
       </ThemedView>

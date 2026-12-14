@@ -1,89 +1,147 @@
-import { useSetAtom } from "jotai";
-import { useState } from "react";
-import { TextInput, TouchableOpacity, View } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import {
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  TextInput,
+} from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Text } from "@/components/common/Text";
 import useRouter from "@/hooks/useAppRouter";
-import { userAtom } from "@/providers/JellyfinProvider";
-import { loginLibreTV, refreshSku } from "@/utils/libretv";
+import { loginLibreTV } from "@/utils/libretv";
 import { storage } from "@/utils/mmkv";
 
 export function Login() {
   const router = useRouter();
-  const setUser = useSetAtom(userAtom);
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
   const [phone, setPhone] = useState("");
   const [password, setPassword] = useState("");
   const [register, setRegister] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [price, setPrice] = useState("19.9");
-  const [days, setDays] = useState(365);
-
   const submit = async () => {
+    if (busy) return;
     setBusy(true);
     setError("");
     try {
       const session = await loginLibreTV(phone, password, register);
-      const sku = await refreshSku();
-      if (sku) {
-        setPrice(sku.yearlyPriceYuan);
-        setDays(sku.yearlyDays);
-      }
+      if (!alive.current) return;
       storage.set("libretvMode", "1");
       storage.set("token", session.token);
       storage.set("libretvToken", session.token);
       storage.set("libretvMember", session.memberActive ? "1" : "0");
-      storage.set("libretvPrice", sku?.yearlyPriceYuan || price);
-      storage.set("libretvDays", String(sku?.yearlyDays || days));
-      storage.set("user", JSON.stringify({ Id: session.phone, Name: session.phone }));
-      setUser({ Id: session.phone, Name: session.phone });
-      router.replace("/(auth)/(tabs)/(home)/");
+      storage.set("user", JSON.stringify({ Name: session.phone }));
+      router.replace(
+        session.memberActive
+          ? "/(auth)/(tabs)/(home)/"
+          : "/(auth)/(tabs)/(mine)/",
+      );
     } catch (e) {
-      setError(e instanceof Error ? e.message : "登录失败");
+      setError(e instanceof Error ? e.message : "登录失败，请重试");
     } finally {
       setBusy(false);
     }
   };
-
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: "#0e0e10", padding: 24 }}>
-      <Text style={{ fontSize: 28, fontWeight: "700", color: "white" }}>
-        MinoTV
-      </Text>
-      <Text style={{ color: "#aaa", marginTop: 8, marginBottom: 24 }}>
-        {`登录后才能看。年费会员 ${price} 元 / ${days} 天，购买后才能播放。`}
-      </Text>
-      <TextInput
-        value={phone}
-        onChangeText={setPhone}
-        keyboardType="number-pad"
-        placeholder="11 位手机号"
-        placeholderTextColor="#777"
-        style={field}
-      />
-      <TextInput
-        value={password}
-        onChangeText={setPassword}
-        secureTextEntry
-        placeholder="密码，至少 6 位"
-        placeholderTextColor="#777"
-        style={field}
-      />
-      {error ? <Text style={{ color: "#f66", marginBottom: 12 }}>{error}</Text> : null}
-      <TouchableOpacity onPress={submit} disabled={busy} style={button}>
-        <Text style={{ color: "white", fontWeight: "700" }}>
-          {busy ? "请稍候…" : register ? "注册并登录" : "登录"}
-        </Text>
-      </TouchableOpacity>
-      <TouchableOpacity onPress={() => setRegister((value) => !value)} style={{ marginTop: 16 }}>
-        <Text style={{ color: "#c9a0ff" }}>
-          {register ? "已有账户，去登录" : "没有账户，去注册"}
-        </Text>
-      </TouchableOpacity>
+    <SafeAreaView style={{ flex: 1, backgroundColor: "#0e0e10" }}>
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
+      >
+        <ScrollView
+          keyboardShouldPersistTaps='handled'
+          contentContainerStyle={{ padding: 24, paddingBottom: 48 }}
+        >
+          <Pressable
+            accessibilityRole='button'
+            accessibilityLabel='返回浏览影片'
+            onPress={() => {
+              if (router.canGoBack()) router.back();
+              else router.replace("/(auth)/(tabs)/(home)");
+            }}
+            style={{
+              minHeight: 48,
+              justifyContent: "center",
+              marginBottom: 12,
+            }}
+          >
+            <Text style={{ color: "#c9a0ff" }}>‹ 返回浏览影片</Text>
+          </Pressable>
+          <Text style={{ fontSize: 28, fontWeight: "700", color: "white" }}>
+            {register ? "注册 MinoTV" : "登录 MinoTV"}
+          </Text>
+          <Text
+            style={{
+              color: "#aaa",
+              marginTop: 12,
+              marginBottom: 24,
+              lineHeight: 22,
+            }}
+          >
+            登录后填写领取的邀请码，即可免费观看。
+          </Text>
+          <TextInput
+            accessibilityLabel='手机号'
+            value={phone}
+            onChangeText={setPhone}
+            keyboardType='phone-pad'
+            textContentType='telephoneNumber'
+            placeholder='11 位手机号'
+            placeholderTextColor='#777'
+            style={field}
+          />
+          <TextInput
+            accessibilityLabel='密码'
+            value={password}
+            onChangeText={setPassword}
+            secureTextEntry
+            autoCapitalize='none'
+            autoCorrect={false}
+            textContentType={register ? "newPassword" : "password"}
+            placeholder='密码，至少 6 位'
+            placeholderTextColor='#777'
+            returnKeyType='go'
+            onSubmitEditing={() => void submit()}
+            style={field}
+          />
+          {error ? (
+            <Text style={{ color: "#f66", marginBottom: 12 }}>{error}</Text>
+          ) : null}
+          <Pressable
+            accessibilityRole='button'
+            onPress={() => void submit()}
+            disabled={busy}
+            style={button}
+          >
+            <Text style={{ color: "white", fontWeight: "700" }}>
+              {busy ? "正在登录…" : register ? "注册并登录" : "登录"}
+            </Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole='button'
+            disabled={busy}
+            onPress={() => {
+              setRegister((value) => !value);
+              setError("");
+            }}
+            style={{ marginTop: 12, minHeight: 48, justifyContent: "center" }}
+          >
+            <Text style={{ color: "#c9a0ff" }}>
+              {register ? "已有账户，去登录" : "没有账户，去注册"}
+            </Text>
+          </Pressable>
+        </ScrollView>
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
-
 const field = {
   backgroundColor: "#1c1c1f",
   color: "white",
@@ -92,10 +150,10 @@ const field = {
   paddingVertical: 14,
   marginBottom: 12,
 };
-
 const button = {
   backgroundColor: "#7c4dff",
   borderRadius: 12,
   alignItems: "center" as const,
   paddingVertical: 14,
+  minHeight: 48,
 };
